@@ -112,9 +112,12 @@ export function inferFromUserText(text, currentProfile = {}) {
     }
   }
 
-  // 2. PURE GREETING check ("Hello", "Hyy", "Hy", "Hi", "Hello\nHyy", "Namaste")
+  // 2. PURE GREETING & CASUAL SMALL-TALK check ("Hello", "Hy", "Sb thik h?", "Kaise ho?", "Kya haal hai?")
   const strippedGreeting = lower.replace(/[\s!.,?]+/g, ' ').trim();
-  if (/^(hi+|hello+|hy+|hey+|hlo+|hlw+|namaste|namaskar|good\s*morning|good\s*evening|good\s*afternoon|ram\s*ram|salaam)(\s+(hi+|hello+|hy+|hey+|hlo+|hlw+|sir|bhai|ji|harsh))*$/i.test(strippedGreeting)) {
+  if (
+    /^(hi+|hello+|hy+|hey+|hlo+|hlw+|namaste|namaskar|good\s*morning|good\s*evening|good\s*afternoon|ram\s*ram|salaam)(\s+(hi+|hello+|hy+|hey+|hlo+|hlw+|sir|bhai|ji|harsh))*$/i.test(strippedGreeting) ||
+    (!currentProfile.qualification && /^(s[ab]+\s*th[ie]+k\s*(h|hai|ho)?|kaise\s*ho|kaisa\s*hai|kya\s*haal(\s*hai|\s*chal)?|aur\s*batao|aur\s*bhai|all\s*good|how\s*are\s*you)(\s+(sir|bhai|ji|harsh))*$/i.test(strippedGreeting))
+  ) {
     meta.detected_intent = 'GREETING_ONLY';
     meta.conversation_mood = 'neutral';
     meta.intents.push('greeting');
@@ -240,13 +243,39 @@ export function inferFromUserText(text, currentProfile = {}) {
     }
   }
 
-  // Work experience years
-  const expMatch = lower.match(/(\d+(?:\.\d+)?)\s*(?:saal|sal|yr|yrs|year|years)\s*(?:ka\s*|se\s*)?(?:exp|experience|job|kaam|production)/i);
-  if (expMatch) {
-    updates.work_experience_years = Number(expMatch[1]);
+  // Work experience years & months (CRITICAL: 1+ year mandatory for Working-Professional B.Tech / M.Tech!)
+  const monthExpMatch = lower.match(/\b(\d+(?:\.\d+)?)\s*(?:month|months|mnth|mnths|mahine|mahina|mahino)\b(?!\s*(?:ka\s*course|ki\s*emi|semester))/i);
+  const yearExpMatch = lower.match(/\b(\d+(?:\.\d+)?)\s*\+?\s*(?:saal|sal|yr|yrs|year|years)\b(?!\s*(?:ka\s*)?(?:diploma|polytechnic|b\.?tech|m\.?tech|bca|bba|mba|course|degree))/i);
+
+  if (monthExpMatch) {
+    const months = Number(monthExpMatch[1]);
+    if (months >= 0 && months <= 600) {
+      updates.work_experience_years = Number((months / 12).toFixed(2));
+      updates.employed = true;
+      if (!updates.employment_type && !currentProfile.employment_type) {
+        updates.employment_type = 'PRIVATE';
+      }
+    }
+  } else if (/\b(dedh\s*saal)\b/i.test(lower)) {
+    updates.work_experience_years = 1.5;
     updates.employed = true;
-    if (!updates.employment_type && !currentProfile.employment_type && /\b(production|factory|plant|company|industry)\b/i.test(lower)) {
-      updates.employment_type = 'PRIVATE';
+  } else if (/\b(dhai\s*saal)\b/i.test(lower)) {
+    updates.work_experience_years = 2.5;
+    updates.employed = true;
+  } else if (/\b(ek\s*saal\s*(?:ho\s*gaya|ka\s*exp|se\s*job|hue))\b/i.test(lower)) {
+    updates.work_experience_years = 1;
+    updates.employed = true;
+  } else if (/\b(abhi\s*join\s*kiya|just\s*joined|naya\s*job\s*hai)\b/i.test(lower)) {
+    updates.work_experience_years = 0.15;
+    updates.employed = true;
+  } else if (yearExpMatch) {
+    const yrs = Number(yearExpMatch[1]);
+    if (yrs >= 0 && yrs <= 45) {
+      updates.work_experience_years = yrs;
+      updates.employed = true;
+      if (!updates.employment_type && !currentProfile.employment_type && /\b(production|factory|plant|company|industry|job|exp)\b/i.test(lower)) {
+        updates.employment_type = 'PRIVATE';
+      }
     }
   }
 
@@ -431,7 +460,9 @@ export function evaluateEligibility(lead, kb, meta = {}) {
   if (lead.city) already_known_fields.push(`city=${lead.city}`);
   if (lead.goal) already_known_fields.push(`goal=${lead.goal}`);
   if (lead.name) already_known_fields.push(`name=${lead.name}`);
-  if (lead.work_experience_years) already_known_fields.push(`work_experience_years=${lead.work_experience_years}`);
+  if (lead.work_experience_years !== null && lead.work_experience_years !== undefined) {
+    already_known_fields.push(`work_experience_years=${lead.work_experience_years}`);
+  }
   if (declined.size > 0) already_known_fields.push(`declined_programs=[${Array.from(declined).join(',')}]`);
 
   // Check if current turn intent should suppress probing
@@ -638,16 +669,59 @@ export function evaluateEligibility(lead, kb, meta = {}) {
     why: 'Budget-friendly (~₹45k–50k/sem), NAAC B++ grade aur Pan-India flexible weekend batch ke liye best.'
   };
 
+  const expYears = lead.work_experience_years !== null && lead.work_experience_years !== undefined
+    ? Number(lead.work_experience_years)
+    : null;
+
+  // STRICT AICTE COMPLIANCE: Working-Professional B.Tech Lateral Entry & M.Tech REQUIRE >= 1 YEAR WORK EXPERIENCE!
+  if (expYears !== null && expYears < 1) {
+    const monthsDone = Math.max(1, Math.round(expYears * 12));
+    const monthsLeft = Math.max(1, 12 - monthsDone);
+    rejected.push({
+      program: targetProgLabel,
+      reason: `AICTE Working-Professional norms strictly require MINIMUM 1+ YEAR (12+ months) full-time work experience. Student currently has only ~${monthsDone} months experience — DO NOT pitch immediate WP B.Tech admission!`
+    });
+    eligible_programs.push(
+      `Wait ${monthsLeft} more months to complete 1 full year experience → then 100% legal ${targetProgLabel}`,
+      alternativeTrackLabel
+    );
+    recommended.push(
+      {
+        university: '6-Month Career Bridge Plan → Sanskriti / Kalinga University',
+        short_name: `Wait ${monthsLeft} Months for 1-Yr Exp (Core B.Tech Track)`,
+        program: `Complete 1-Yr Experience first → then ${targetProgLabel}`,
+        fee_range: '₹0 right now (save ₹3k–4k/mo until 1 yr completes)',
+        mode: 'Trusted Advisor Safe Plan',
+        approvals: '100% AICTE/UGC Compliant',
+        why: `Abhi sirf ${monthsDone} mahine hue hain aur Working-Professional B.Tech ke liye minimum 1 saal experience mandatory hota hai. Abhi paisa mat phansao — ${monthsLeft} mahine job continue karke 1 saal poora hote hi Sanskriti/Kalinga mein पक्का legal admission lo.`
+      },
+      {
+        ...onlineUgRecs,
+        program: isBtech ? 'Online MBA (0 Exp Required)' : 'Online BCA / Online BBA (0 Exp Required, Low Budget)',
+        why: 'Agar isi session se kam kharche (~₹2.5k–3.5k/month EMI) mein degree start karni hai jismein 1-saal experience mandatory nahi hai, toh 3-yr Diploma (12th equivalent) par UGC-DEB Online BCA/BBA aaj hi le sakte ho.'
+      }
+    );
+    return {
+      decision_status: 'NOT_ELIGIBLE_EXPERIENCE_UNDER_1YR',
+      eligible_programs,
+      recommended,
+      rejected,
+      missing_info: [],
+      next_missing_field: suppressProbing ? null : 'Ask empathetically whether they want to stay in core engineering (wait a few months to hit 1-yr experience for B.Tech) or start an affordable Online BCA/BBA right away',
+      already_known_fields
+    };
+  }
+
   // Need employment_type (PRIVATE vs GOVT/PSU) — only when student hasn't mentioned having a job yet
   if (!empType) {
-    missing_info.push('job_status_and_sector');
+    missing_info.push('job_status_and_experience');
     return {
       decision_status: 'NEED_INFO',
       eligible_programs: [targetProgLabel, alternativeTrackLabel],
       recommended: needsAicte ? [kalingaRec] : [sanskritiRec, kalingaRec],
       rejected: [],
       missing_info,
-      next_missing_field: suppressProbing ? null : 'Ask naturally if they are currently doing a job (Private company or Govt/PSU) — NEVER ask full-time vs part-time or shift timings, and NEVER write "(employment type)" in brackets',
+      next_missing_field: suppressProbing ? null : 'SPIN Situation Check: Warmly appreciate their diploma branch, then ask naturally whether they work in a Private company or Govt/PSU job AND roughly how much experience they have (1+ yr is needed for WP B.Tech) — keep it 1 natural conversational question!',
       already_known_fields
     };
   }
@@ -719,12 +793,18 @@ export function evaluateEligibility(lead, kb, meta = {}) {
 
     let nextProbe = null;
     if (!suppressProbing) {
-      if (pct === null) {
+      if (pct === null && expYears === null) {
+        missing_info.push('percentage_and_1yr_experience');
+        nextProbe = 'Share Sanskriti & Kalinga options naturally, and check if they have 1+ year job experience & 45%+ marks in Diploma (both mandatory for WP B.Tech)';
+      } else if (pct === null) {
         missing_info.push('percentage');
-        nextProbe = 'Present Sanskriti & Kalinga University options with fees & 3-year duration first, then ask if they have 45%+ marks in Diploma (or whether they prefer lower budget vs AICTE approval)';
+        nextProbe = 'Present Sanskriti & Kalinga options naturally, then ask if their Diploma marks were 45%+';
+      } else if (expYears === null) {
+        missing_info.push('work_experience_1yr_check');
+        nextProbe = 'Confirm naturally if they have completed 1+ year of work experience (mandatory for WP B.Tech) and whether they lean toward lower fee (Sanskriti) or Direct AICTE + NIRF (Kalinga)';
       } else if (!lead.goal) {
         missing_info.push('priority_budget_or_aicte');
-        nextProbe = 'Ask whether their priority is lower budget (Sanskriti ~₹45k-50k/sem) or Direct AICTE approval (Kalinga ~₹50k-55k/sem)';
+        nextProbe = 'Ask conversationally whether their main priority right now is keeping monthly EMI low (Sanskriti) or getting Direct AICTE + NIRF tag (Kalinga)';
       }
     }
 
@@ -892,7 +972,7 @@ export function computeStageAndScore(lead, eligibilityResult, meta = {}) {
   let nextStage = currentStage;
   const status = eligibilityResult.decision_status;
 
-  if (status === 'NOT_ELIGIBLE' || status === 'NOT_ELIGIBLE_LOCATION_GOVT' || status === 'NOT_ELIGIBLE_FOR_BTECH_BUT_ALTERNATIVE_AVAILABLE') {
+  if (status.startsWith('NOT_ELIGIBLE')) {
     nextStage = 'NOT_ELIGIBLE';
   } else if (status === 'NEED_INFO') {
     nextStage = lead.qualification || meta.intents?.length > 0 ? 'QUALIFYING' : 'ENGAGED';

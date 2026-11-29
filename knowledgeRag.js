@@ -225,8 +225,8 @@ export const KnowledgeRAG = {
       return { chunks: [], doc_ids: [], estimated_tokens: 0 };
     }
 
-    // 2. Trigger FTS5 RAG when the user's message asks about career/branch/scope/fees/EMI/exams/BGV/documents/comparisons
-    const hasRagTrigger = /\b(fayda|benefit|future|scope|growth|promotion|ceiling|supervisor|foreman|salary|package|ctc|lpa|nahi\s*k[ar]+na|nhi\s*k[ar]+na|no\s*b\.?tech|bca|bba|b\.?e\b|m\.?tech|mba|mca|specialization|finance|analytics|operations|gulf|dubai|saudi|qatar|abroad|wes|embassy|bgv|verification|marksheet|certificate|digilocker|abc\s*id|deb\s*id|noc|psu|govt|railway|je|ae|gate|vlsi|semiconductor|chip|embedded|bim|revit|primavera|ev|cad|solidworks|ansys|plc|scada|coding|software|cyber|cloud|ai|data|mining|chemical|automobile|pixhawk|drone|uav|dgca|valid|aicte|ugc|fake|scam|roadmap|confused|confusion|switch|emi|installment|loan|reimbursement|scholarship|exam|exams|attendance|classes|chhutti|leave|weekend|practical|document|documents|process|apply|admission\s*kaise|compare|difference|farq)\b/i.test(lower);
+    // 2. Trigger FTS5 RAG when the user's message asks about career/branch/scope/fees/EMI/exams/BGV/documents/comparisons/objections
+    const hasRagTrigger = /\b(fayda|benefit|future|scope|growth|promotion|ceiling|supervisor|foreman|salary|package|ctc|lpa|nahi\s*k[ar]+na|nhi\s*k[ar]+na|no\s*b\.?tech|bca|bba|b\.?e\b|m\.?tech|mba|mca|specialization|finance|analytics|operations|gulf|dubai|saudi|qatar|abroad|wes|embassy|bgv|verification|marksheet|certificate|digilocker|abc\s*id|deb\s*id|noc|psu|govt|railway|je|ae|gate|vlsi|semiconductor|chip|embedded|bim|revit|primavera|ev|cad|solidworks|ansys|plc|scada|coding|software|cyber|cloud|ai|data|mining|chemical|automobile|pixhawk|drone|uav|dgca|valid|aicte|ugc|fake|scam|roadmap|confused|confusion|switch|emi|installment|loan|reimbursement|scholarship|exam|exams|attendance|classes|chhutti|leave|weekend|practical|document|documents|process|apply|admission\s*kaise|compare|difference|farq|soch\s*ke|sochke|ghar\s*walo|parents|papa|mehnga|zyada\s*fee|kam\s*fee|kaam\s*fee|month|mahine|dar\s*lagta|trust)\b/i.test(lower);
 
     const ragIntents = new Set([
       'CAREER_CONFUSION_OR_ROADMAP',
@@ -235,6 +235,7 @@ export const KnowledgeRAG = {
       'VALIDITY_DOUBT',
       'COMPARISON_REQUEST',
       'PRICE_OBJECTION',
+      'HESITATION',
       'READY_TO_PROCEED'
     ]);
 
@@ -284,6 +285,11 @@ export const KnowledgeRAG = {
       expanded.add('mtech');
       expanded.add('mba');
     }
+    if (/\b(soch\s*ke|sochke|ghar\s*walo|parents|papa|mehnga|kam\s*fee|kaam\s*fee|salary|month|mahine)\b/i.test(lower)) {
+      expanded.add('objection');
+      expanded.add('salary');
+      expanded.add('trusted');
+    }
 
     const searchTerms = Array.from(expanded).slice(0, 12);
     if (searchTerms.length === 0) {
@@ -319,6 +325,9 @@ export const KnowledgeRAG = {
       if (/\b(mtech.*mba|mba.*mtech)\b/i.test(lower) && docLow.includes('mtech_vs_mba')) bonus -= 8;
       if (/\b(gulf|dubai|saudi|bim|revit)\b/i.test(lower) && docLow.includes('civil')) bonus -= 6;
       if (/\b(vlsi|semiconductor|chip|embedded)\b/i.test(lower) && docLow.includes('ece')) bonus -= 6;
+      if (/\b(soch\s*ke|sochke|ghar\s*walo|parents|papa|mehnga)\b/i.test(lower) && docLow.includes('objection_closing')) bonus -= 7;
+      if (/\b(salary\s*k[am]+|kaam\s*fee|kam\s*fee|month|mahine|fresher)\b/i.test(lower) && docLow.includes('money_mindset')) bonus -= 7;
+      if (/\b(fake|doubt|dar|trust|scam)\b/i.test(lower) && docLow.includes('human_psychology')) bonus -= 5;
       return { ...r, finalScore: (r.score || 0) + bonus };
     }).sort((a, b) => a.finalScore - b.finalScore);
 

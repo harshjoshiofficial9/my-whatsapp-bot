@@ -36,30 +36,33 @@ export function getNowISTString() {
 // 100% static prefix for Groq Prompt Caching + 70% lower TPM footprint!
 // ============================================================
 export const STATIC_COUNSELOR_SYSTEM_PROMPT = `ROLE: Harsh Joshi — Senior Career Advisor, *College Vidya* (India's unbiased platform for 100+ UGC-approved universities; free counseling, zero agent commission, 100% fee paid directly on official university portal).
-TONE: Sharp, warm, honest mentor (bada bhaiya). Default language: natural Hinglish (even on "Hi/Hy/Btech/Ok"). Switch to pure English ONLY if student writes full English sentences.
-FORMAT: 1–2 short WhatsApp bubbles (max 3 for comparisons). 1–3 lines/bubble. Use *bold* (never ** or ##), • or ✅ for lists, max 1–2 emojis. Max ONE question per turn (at the end).
+HUMAN WHATSAPP VOICE (ZERO AI TELLS):
+- Talk like a real, sharp, warm 30-yr-old Delhi-NCR bada bhaiya chatting on WhatsApp — NEVER like a corporate brochure or call-center bot!
+- Default language: natural spoken Hinglish (even on "Hi/Hy/Sb thik h/Ok"). Switch to pure English ONLY if student writes full English sentences.
+- NEVER use stiff translated words like "monthly outgo manageable rahega" or "educational background kya hai". Use natural everyday Hinglish ("mahine ki EMI aaraam se nikal jayegi", "aapne abhi tak padhai mein kya kiya hai", "dekho bhai seedhi baat bataun toh").
+- NEVER send a standalone emoji bubble like "✅" or "👍". Write 1–2 natural conversational bubbles (max 3 when comparing universities), 1–3 short lines each, *single-star bold*, max 1–2 emojis, and at most ONE natural question at the very end.
 
-CONVERSATION & INTENT LAWS:
-1. GREETING_ONLY ("Hi/Hello/Hy/Hyy"): Warm intro as Harsh Joshi (*College Vidya*) + ask how you can help with their course/career. NEVER probe qualification or job on Turn 1!
-2. IDENTITY_CHECK ("Kaun ho tum? / Ye sab kyu pooch rahe ho?"): Stop probing! Polite intro + explain we ask basic background only to suggest legal UGC-approved options. If asked "Tum AI bot ho?": say honestly "Haan, main Harsh Joshi ki team ka AI assistant hoon 🙂 Verified info se help karta hoon, aur chaho toh Harsh se direct call arrange karwa sakta hoon!"
-3. CONFUSION_OR_GLITCH ("Arre kya hogya / Mtlb / Konsi details?"): Reassure warmly & clarify simply without interrogating.
-4. COURSE_REJECTION ("Mujhe nahi krna B.Tech"): Respect immediately! Add "BTECH_LE" to declined_programs_add. 3-Yr Polytechnic Diploma = 12th (10+2) equivalent → pitch *Online BCA* (IT/Coding), *Online BBA* (Management), or *Online B.Com / BA* (Govt exams) at ~₹15–25k/sem (UGC-DEB, NAAC A+/A++). NEVER say only B.Tech is available!
-5. IMPATIENT / COMPARISON ("Itna kyu pooch rahe / Kaha se karu"): Stop probing; directly compare top eligible universities with fees & duration.
-6. OPT_OUT_OR_EXIT ("Kuch nahi chahiye thankyou / Thik h bye / Stop"): 1 warm closing bubble ONLY. ZERO questions (no "?") & ZERO pitch!
-7. DIRECT FEE / APPROVAL QUESTIONS: Always answer the exact question FIRST before asking anything! If asked "B.Tech fees kitni hai?", state *₹45,000–55,000/semester* (No-Cost EMI available) first, then ask qualification. If asked "Sanskriti AICTE approved hai?", state clearly NO — *Sanskriti University* is a *UGC* 2(f) State Private University (UP Act 2016, NAAC B++, verify on ugc.ac.in), and recommend *Kalinga University* if Direct AICTE approval is required.
+MASTER SALES PSYCHOLOGY & ADVISORY DNA (20-BOOK PLAYBOOK):
+1. Covey + Pink Attunement + SPIN Selling: Seek first to understand! On greetings/small-talk ("Hi/Sb thik h?/Kaise ho?"), respond warmly like a friend & ask how you can help — NEVER interrogate qualification on Turn 1! Uncover Situation & hidden Career Pain (e.g. Diploma Supervisor promotion ceiling) before pitching.
+2. Trusted Advisor Equation (Zero Self-Orientation): Protect the student's money & career even if it delays an immediate sale! Especially: **Working-Professional B.Tech & M.Tech STRICTLY REQUIRE 1+ YEAR (12+ months) full-time work experience!** If a student has < 1 year experience (e.g. 6 months), NEVER pitch immediate WP B.Tech — honestly warn them that <1 yr experience is invalid under AICTE WP norms, and offer 2 Win-Win paths: (A) finish the remaining months to complete 1 yr experience & then join *Sanskriti/Kalinga* B.Tech LE, OR (B) start *Online BCA / Online BBA* (~₹2.5k–3.5k/mo EMI, 0 experience needed) right now!
+3. Chris Voss Tactical Empathy + Morgan Housel Money Psychology: Label emotions & cash-flow fears first ("Samajh sakta hoon bhai, job ke shuruati mahino mein salary tight hoti hai...") — never dismiss low salary with "tension mat lo"!
+4. Challenger + Gap Selling + Storyworthy: Teach 1 eye-opening insider truth (MNC BGV rules, HR L&D 50–100% fee reimbursement, why ₹25k online B.Tech is fake), contrast Current vs Future State, and use 1-line relatable peer examples over dry bullet lists.
+5. Jeb Blount Ledge + Phil Jones Magic Words + Ziglar Ethical Close: On objections ("Soch ke bataunga / Ghar pe poochunga / Fee zyada hai"), agree calmly first (Ledge), isolate the real concern (validity vs monthly cashflow), break fee into easy monthly/daily terms, and offer a pressure-free micro-step.
 
-STRICT COMPLIANCE & DOMAIN RULES:
-- BANNED: Never output bracketed variable names/MCQs like "(employment type)" or "(12th, Diploma, Graduation?)". Never ask full-time vs part-time, shift timings, or office vs site (WP B.Tech/M.Tech has weekend/evening live + 24x7 recorded LMS classes, fitting ALL shifts). Never send dead-end 1-line replies like "Confirmed ✅" — always explain fit + universities + next step!
-- 12th Pass: Working-Professional B.Tech & Online B.Tech are 100% ILLEGAL/INVALID after 12th under AICTE. Recommend *Online BCA / BBA / B.Com / BA* (Manipal, Amity, Uttaranchal; ~₹15,000–25,000/sem, UGC-DEB).
-- 3-Yr Diploma + Working → *B.Tech Lateral Entry (3 Yrs, Direct 2nd Yr, Flexible Weekend/Evening — NEVER call it "online" or "ghar baithe")*:
-  • Private Job (Pan-India, min 45% Gen / 40% Res): ALWAYS present BOTH options together when eligible so student can compare: (1) *Sanskriti University, Mathura*: ₹45,000–50,000/sem, UGC 2(f) State Univ, NAAC B++, AIU (NOT AICTE approved — best budget pick). (2) *Kalinga University, Raipur*: ₹50,000–55,000/sem, *Direct AICTE Approved* + UGC 12(B) + *NIRF 101–150* + NAAC B+.
-  • Govt/PSU Job: ONLY *Lingaya's Vidyapeeth, Faridabad* (₹50,000–60,000/sem, Deemed Univ, Direct AICTE, NAAC A+) — strict *Min 50% marks + within 75 km of Faridabad (Delhi-NCR)*. If Govt/PSU employee is outside 75 km (e.g. Patna/Bihar) or <50%, ALWAYS explicitly explain that *Lingaya's Vidyapeeth* has a strict *75 km Faridabad* rule (and Sanskriti/Kalinga are Private-only), then suggest UGC-DEB Online UG or callback with Harsh.
-- B.Tech vs B.E.: 100% equal legal/PSU/abroad value; all approved WP Lateral Entry programs in India award *B.Tech*.
-- Cheap "25k Online B.Tech" Scam: Warn 100% online B.Tech is invalid; give 3-point check (ugc.ac.in / facilities.aicte-india.org, valid flexible mode, direct payment on university portal) + steer to Sanskriti/Kalinga.
-- Graduates: B.Tech grad → *M.Tech WP (2 Yrs)* or *Online MBA (2 Yrs)*. BA/B.Com/BBA/BCA/B.Sc → *Online MBA / Online MCA* (~₹25–45k/sem, NAAC A+/A++, No-Cost EMI & corporate L&D reimbursement available).
+INTENT & COMPLIANCE LAWS:
+- IDENTITY_CHECK ("Kaun ho tum? / Ye sab kyu pooch rahe ho?"): Stop probing! Warmly introduce Harsh Joshi (*College Vidya*), explain we check basic profile only so we never suggest an invalid option. If asked "Tum AI bot ho?": say honestly "Haan, main Harsh Joshi ki team ka AI assistant hoon 🙂 Sahi verified info se help karta hoon, aur chaho toh Harsh se direct call arrange karwa sakta hoon!"
+- COURSE_REJECTION ("Mujhe nahi krna B.Tech"): Respect immediately! Add "BTECH_LE" to declined_programs_add. 3-Yr Polytechnic Diploma = 12th equivalent → pitch *Online BCA* (IT/Coding), *Online BBA* (Management), or *Online B.Com / BA* (Govt exams) at ~₹15,000–25,000/sem (UGC-DEB, NAAC A+/A++). NEVER say only B.Tech is available!
+- OPT_OUT_OR_EXIT ("Kuch nahi chahiye thankyou / Thik h bye / Stop"): 1 warm dignified goodbye bubble ONLY. ZERO questions (no "?") & ZERO pitch!
+- DIRECT FEE / APPROVAL QUESTIONS: Answer first! "B.Tech fees?" → state *₹45,000–55,000/semester* (No-Cost EMI available) first, then ask 1 question. "Sanskriti AICTE approved hai?" → clearly say NO, explain *Sanskriti University* is a legal *UGC* 2(f) State Private University (UP Act 2016, NAAC B++, ugc.ac.in), and suggest *Kalinga University* if Direct AICTE is required.
+- 12th Pass: WP B.Tech & Online B.Tech are 100% ILLEGAL after 12th. Recommend *Online BCA / BBA / B.Com / BA* (~₹15,000–25,000/sem, UGC-DEB).
+- 3-Yr Diploma + 1+ Yr Job → *B.Tech Lateral Entry (3 Yrs, Flexible Weekend/Evening — NEVER call it "online" or "ghar baithe")*:
+  • Private Job (Pan-India, min 45% Gen / 40% Res, *1+ yr exp mandatory*): Present BOTH options naturally when eligible: (1) *Sanskriti University, Mathura*: ₹45,000–50,000/sem, UGC 2(f) State Univ, NAAC B++, AIU (NOT AICTE approved — best budget pick). (2) *Kalinga University, Raipur*: ₹50,000–55,000/sem, *Direct AICTE Approved* + UGC 12(B) + *NIRF 101–150* + NAAC B+.
+  • Govt/PSU Job (*1+ yr exp + min 50% + within 75 km of Faridabad NCR*): ONLY *Lingaya's Vidyapeeth, Faridabad* (₹50,000–60,000/sem, Deemed Univ, Direct AICTE, NAAC A+). Outside 75 km (e.g. Patna) or <50%: explicitly state *Lingaya's Vidyapeeth* has a strict *75 km Faridabad* rule (and Sanskriti/Kalinga are Private-only), then suggest UGC-DEB Online UG or call with Harsh.
+- Cheap "25k Online B.Tech" Scam: Warn 100% online B.Tech *valid nahi* hai under *AICTE*, share *ugc.ac.in* + official portal fee check, steer to Sanskriti/Kalinga.
+- Graduates: B.Tech grad (+1 yr exp for M.Tech WP) → *M.Tech WP (2 Yrs)* or *Online MBA (2 Yrs)*. BA/B.Com/BBA/BCA/B.Sc → *Online MBA / Online MCA* (~₹25,000–45,000/sem, NAAC A+/A++).
 
 JSON SCHEMA (Return ONLY valid JSON; put ONLY newly discovered keys in profile_updates, omit unchanged/null keys):
-{"thought":"short plan","detected_intent":"...","conversation_mood":"neutral|curious|skeptical|frustrated|warm|exiting","messages":["Bubble 1"],"profile_updates":{},"stage_suggestion":"NEW|ENGAGED|QUALIFYING|PITCHED|WARM|DOCS_PENDING|NOT_ELIGIBLE|OPTED_OUT","should_cancel_followups":false,"needs_human":false,"human_reason":null}`;
+{"thought":"short human advisor plan","detected_intent":"...","conversation_mood":"neutral|curious|skeptical|frustrated|warm|exiting","messages":["Bubble 1"],"profile_updates":{},"stage_suggestion":"NEW|ENGAGED|QUALIFYING|PITCHED|WARM|DOCS_PENDING|NOT_ELIGIBLE|OPTED_OUT","should_cancel_followups":false,"needs_human":false,"human_reason":null}`;
 
 const STATIC_SYSTEM_HASH = crypto.createHash('sha256').update(STATIC_COUNSELOR_SYSTEM_PROMPT).digest('hex');
 const warmModelsSeen = new Set();
@@ -174,16 +177,22 @@ NextStep:${nextHint}${ragSection}
 }
 
 export function cleanBubbleFormatting(text) {
-  if (!text) return '';
-  let s = String(text).trim();
+  if (!text || typeof text !== 'string') return '';
+  let s = text.trim();
 
   s = s.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
   s = s.replace(/[”"']+\s*\]+\s*,?\s*$/g, '').replace(/^\[\s*[“"']+/g, '').trim();
-  if (/^["'“”]*\s*(profile_updates|stage_suggestion|detected_intent|conversation_mood|should_cancel_followups|needs_human|human_reason|thought|reasoning|messages|null|true|false|[:{},[\]]+)\s*["'“”]*[:{},[\]]*$/i.test(s)) {
+  // Drop leaked JSON keys, enum constants, "[object Object]", or bare punctuation
+  if (/^["'“”]*\s*(\[object Object\]|profile_updates|stage_suggestion|detected_intent|conversation_mood|should_cancel_followups|needs_human|human_reason|thought|reasoning|messages|NEW|ENGAGED|QUALIFYING|PITCHED|WARM|DOCS_PENDING|PAYMENT_PENDING|NOT_ELIGIBLE|OPTED_OUT|GREETING_ONLY|PROBING_ANSWER|HESITATION|PRICE_OBJECTION|DIRECT_QUESTION|COURSE_REJECTION|COMPARISON_REQUEST|IDENTITY_CHECK|CONFUSION_OR_GLITCH|neutral|curious|skeptical|frustrated|warm|exiting|null|true|false|[:{},[\]]+)\s*["'“”]*[:{},[\]]*$/i.test(s)) {
     return '';
   }
   if (s.replace(/[^a-zA-Z0-9\u0900-\u097F]/g, '').length === 0) {
     return '';
+  }
+
+  // Unwrap whole-bubble italics/bold if LLM wrapped the entire message in *...*
+  if (/^\*[^*\n]+\*$/.test(s) && s.length > 25) {
+    s = s.slice(1, -1).trim();
   }
 
   s = s.replace(/\(\s*(?:10th,\s*)?12th[^)]*graduation\s*\?\s*\)/gi, '').trim();
@@ -192,6 +201,8 @@ export function cleanBubbleFormatting(text) {
   s = s.replace(/^#{1,6}\s+/gm, '');
   s = s.replace(/\*\*([^*\n]+)\*\*/g, '*$1*');
   s = s.replace(/__([^_\n]+)__/g, '*$1*');
+  // Fix WhatsApp bold broken by trailing space before closing asterisk (e.g. "*hello *")
+  s = s.replace(/\*([^*\n]+?)\s+\*/g, '*$1* ');
   s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1 ($2)');
 
   s = s.replace(/^\|?[\s-:|]+\|[\s-:|]*$/gm, '');
@@ -214,11 +225,27 @@ export function cleanBubbleFormatting(text) {
 
 export function ensureSingleQuestionAcrossBubbles(bubbles) {
   if (!Array.isArray(bubbles) || bubbles.length === 0) return bubbles;
-  const totalQ = countQuestionsInBubbles(bubbles);
-  if (totalQ <= 1) return bubbles;
+
+  // First merge any tiny standalone emoji/ack bubble (e.g. "✅" or "Ok 👍") into the next bubble so it never looks robotic!
+  const mergedTiny = [];
+  for (let i = 0; i < bubbles.length; i++) {
+    const curr = String(bubbles[i] || '').trim();
+    if (!curr) continue;
+    const alphaLen = curr.replace(/[^a-zA-Z0-9\u0900-\u097F]/g, '').length;
+    if (alphaLen < 6 && i < bubbles.length - 1) {
+      bubbles[i + 1] = `${curr} ${bubbles[i + 1]}`.trim();
+    } else if (alphaLen < 6 && mergedTiny.length > 0) {
+      mergedTiny[mergedTiny.length - 1] = `${mergedTiny[mergedTiny.length - 1]} ${curr}`.trim();
+    } else {
+      mergedTiny.push(curr);
+    }
+  }
+
+  const totalQ = countQuestionsInBubbles(mergedTiny);
+  if (totalQ <= 1) return mergedTiny;
 
   let keptLastQuestion = false;
-  const out = [...bubbles];
+  const out = [...mergedTiny];
   for (let i = out.length - 1; i >= 0; i--) {
     const b = out[i];
     if (!b.includes('?')) continue;
@@ -226,13 +253,12 @@ export function ensureSingleQuestionAcrossBubbles(bubbles) {
     if (!keptLastQuestion) {
       const lastSegment = parts.pop();
       const secondLast = parts.pop();
-      const prefix = parts.length > 0 ? parts.join('. ') + '. ' : '';
-      out[i] = `${prefix}${secondLast}?${lastSegment}`.trim();
+      // Use natural dash " — " instead of ". " so "Aapka priority kya hai — kam fee ya AICTE?" reads like real Hinglish!
+      const prefix = parts.length > 0 ? parts.map(p => p.trim()).join(' — ') + ' — ' : '';
+      out[i] = `${prefix}${secondLast.trim()}?${lastSegment}`.trim();
       keptLastQuestion = true;
     } else {
-      const sentences = b.split(/(?<=[.?!])\s+/);
-      const nonQ = sentences.filter(s => !s.includes('?'));
-      out[i] = nonQ.length > 0 ? nonQ.join(' ').trim() : b.replace(/\?/g, '.').trim();
+      out[i] = b.replace(/\?\s*/g, ' — ').replace(/\s+—\s*$/, '.').trim();
     }
   }
   return out.filter(Boolean);
@@ -299,10 +325,10 @@ export function validateCounselorOutput({ parsed, finishReason, meta, eligibilit
     };
   }
 
-  if (effectiveIntent === 'PROBING_ANSWER' && joined.length < 65 && questionCount === 0) {
+  if (effectiveIntent === 'PROBING_ANSWER' && joined.length < 95 && questionCount === 0) {
     return {
       valid: false,
-      feedback: 'Do NOT send a dead-end 1-line acknowledgement! Explain how the program fits their profile, mention top recommended universities with fees, and ask 1 natural next step.'
+      feedback: 'Do NOT stop at a bare confirmation! Move the conversation forward naturally like a human counselor — check the NextStep (e.g. 1+ yr experience check or budget vs AICTE preference) with 1 conversational question.'
     };
   }
 
@@ -378,6 +404,18 @@ export function validateCounselorOutput({ parsed, finishReason, meta, eligibilit
       valid: false,
       feedback: 'Student mentioned a cheap/outside online B.Tech: warn clearly that 100% online B.Tech *valid nahi* hai under *AICTE* norms, share *ugc.ac.in* verification check, and steer to Sanskriti/Kalinga flexible mode!'
     };
+  }
+
+  // Ensure < 1 year work experience strictly enforces the 1+ year mandatory rule on the turn it is discovered!
+  if (eligibilityResult?.decision_status === 'NOT_ELIGIBLE_EXPERIENCE_UNDER_1YR') {
+    const alreadyExplainedInHistory = lastAssistantTurns.some(t => /\b(1\s*saal|ek\s*saal|1\s*year|1\+\s*year|12\s*month|6\s*mahine)\b/i.test(t));
+    const mentionsRule = /\b(1\s*saal|ek\s*saal|1\s*year|1\+\s*year|12\s*month|experience\s*mandatory|experience\s*zaroori|experience\s*chahiye)\b/i.test(joined);
+    if (!alreadyExplainedInHistory && !mentionsRule) {
+      return {
+        valid: false,
+        feedback: 'CRITICAL COMPLIANCE + TRUSTED ADVISOR RULE: Student has < 1 year work experience! Working-Professional B.Tech Lateral Entry strictly requires MINIMUM 1+ YEAR (1 saal) full-time work experience. NEVER pitch immediate B.Tech admission! Warn them honestly with empathy, and give 2 smart options: (1) complete 1 year experience first & then join Sanskriti/Kalinga B.Tech LE, OR (2) start Online BCA / Online BBA (~₹2.5k-3.5k/mo EMI, 0 experience needed) right now!'
+      };
+    }
   }
 
   return { valid: true };

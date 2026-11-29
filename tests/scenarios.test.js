@@ -373,8 +373,28 @@ async function runAllMandatoryTests() {
     KnowledgeRAG.deleteDoc(customDocId);
   });
 
+  // TEST 16: Strict 1+ Year Experience Mandatory Rule + Trusted Advisor Money Empathy
+  await runTest('Test 16: Diploma 56% Private Job with ONLY 6 months exp -> enforces 1+ yr rule & offers 6-mo wait or Online BCA/BBA', async () => {
+    const phone = '919000010016@s.whatsapp.net';
+    resetTestLead(phone, { qualification: 'DIPLOMA', stream_branch: 'Mechanical', employed: true, employment_type: 'PRIVATE', percentage: 56 });
+    const c = createMockSocketCollector();
+    const res = await handleIncomingMessage({
+      phone,
+      text: 'Mujhe kaam fee chahiye kuki meri salary km h sirf 6 month hi hue h career shuru kiye',
+      source: 'simulator',
+      getSock: c.getSock,
+      debounceMs: 10,
+      skipDelays: true
+    });
+    assert.strictEqual(res.lead.work_experience_years, 0.5, '6 months must parse as 0.5 years');
+    assert.strictEqual(res.eligibilityResult.decision_status, 'NOT_ELIGIBLE_EXPERIENCE_UNDER_1YR');
+    assertCleanReply(c.bubbles, 1);
+    const joined = c.bubbles.join(' ');
+    assert(/1\s*saal|ek\s*saal|1\s*year|12\s*month/i.test(joined), 'Must explain 1+ year mandatory experience rule');
+  });
+
   // Cleanup test leads from database
-  for (let i = 1; i <= 15; i++) {
+  for (let i = 1; i <= 16; i++) {
     const p = `9190000100${String(i).padStart(2, '0')}@s.whatsapp.net`;
     LeadDB.deleteLead(p);
   }
