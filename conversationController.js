@@ -8,9 +8,9 @@ const userDebounceMap = new Map(); // Map<phone, { texts: string[], keys: any[],
 const userTurnSeq = new Map();     // Map<phone, number>
 const userActiveLock = new Map();  // Map<phone, Promise>
 
-// Global send rate-limiter (~20 msgs/min)
+// Global send rate-limiter (~35 msgs/min)
 const recentSendTimestamps = [];
-const MAX_SENDS_PER_MINUTE = 20;
+const MAX_SENDS_PER_MINUTE = 35;
 
 export async function waitForGlobalRateLimit(skipDelays = false) {
   if (skipDelays) return;
@@ -142,7 +142,7 @@ export async function sendMultiBubbleHumanTurn({
   }
 
   if (!skipDelays && sock) {
-    await new Promise(r => setTimeout(r, 1000 + Math.floor(Math.random() * 1200)));
+    await new Promise(r => setTimeout(r, 300 + Math.floor(Math.random() * 350)));
   }
 
   const results = [];
@@ -155,7 +155,7 @@ export async function sendMultiBubbleHumanTurn({
       try {
         await currentSock.presenceSubscribe(norm);
         await currentSock.sendPresenceUpdate('composing', norm);
-        const typingMs = Math.min(5500, 1100 + (bubbleText.length * 25)) + Math.floor(Math.random() * 400);
+        const typingMs = Math.min(1600, 400 + (bubbleText.length * 7)) + Math.floor(Math.random() * 200);
         await new Promise(r => setTimeout(r, typingMs));
         await currentSock.sendPresenceUpdate('paused', norm);
       } catch { /* ignore */ }
@@ -474,10 +474,12 @@ export function handleIncomingMessage({
   const nextSeq = (userTurnSeq.get(norm) || 0) + 1;
   userTurnSeq.set(norm, nextSeq);
 
-  // 5. Determine debounce window (7s for Baileys, 2.5s for Simulator, or explicit override)
+  // 5. Smart adaptive debounce window (merges rapid short "Hi/Hyy" openers in 2.2s, fires full sentences in 1.4s!)
+  const trimmedLen = String(text || '').trim().length;
+  const adaptiveBaileysMs = trimmedLen <= 12 ? 2200 : 1400;
   const waitMs = debounceMs !== null && debounceMs !== undefined
     ? Number(debounceMs)
-    : (source === 'simulator' ? 2500 : 7000);
+    : (source === 'simulator' ? 800 : adaptiveBaileysMs);
 
   return new Promise((resolve) => {
     let entry = userDebounceMap.get(norm);

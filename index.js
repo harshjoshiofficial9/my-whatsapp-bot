@@ -11,6 +11,7 @@ import dotenv from 'dotenv';
 dotenv.config({ override: true });
 
 import { LeadDB, STORAGE_PATHS, db } from './database.js';
+import { CloudSync } from './cloudSync.js';
 import { startCrmServer } from './crmServer.js';
 import {
   handleIncomingMessage,
@@ -44,7 +45,7 @@ let isStartingSocket = false;
 let globalAiPaused = false;
 let lastDailyReportDateIST = null;
 
-const DEBOUNCE_MS = Number(process.env.DEBOUNCE_MS || 7000);
+const DEBOUNCE_MS = process.env.DEBOUNCE_MS ? Number(process.env.DEBOUNCE_MS) : null;
 
 function getSock() {
   return connectionStatus === 'CONNECTED' ? activeSock : null;
@@ -132,7 +133,10 @@ export async function startBot() {
     });
 
     activeSock = sock;
-    sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('creds.update', async () => {
+      await saveCreds();
+      await CloudSync.syncAuthDir(STORAGE_PATHS.authDir);
+    });
 
     sock.ev.on('contacts.upsert', (contacts) => {
       for (const c of contacts || []) {
@@ -175,7 +179,10 @@ export async function startBot() {
         console.log(`   Storage DB:    ${STORAGE_PATHS.dbPath}`);
         console.log(`   Auth Dir:      ${STORAGE_PATHS.authDir}`);
         console.log(`   Knowledge Dir: ${STORAGE_PATHS.knowledgeDir}`);
-        console.log(`   Locked LLM:    ${process.env.LLM_MODEL || 'openai/gpt-oss-120b'}\n`);
+        console.log(`   Cloud Backup:  ${CloudSync.isEnabled() ? 'ENABLED (Render PostgreSQL)' : 'Local'}\n`);
+
+        await CloudSync.syncAuthDir(STORAGE_PATHS.authDir);
+        await CloudSync.backupDbNow(db);
 
         const flushed = await flushOutboundQueue({ getSock });
         if (flushed > 0) {
@@ -192,6 +199,7 @@ export async function startBot() {
           connectionStatus = 'LOGGED_OUT';
           latestQrCode = null;
           console.warn('⚠️ Previous WhatsApp session expired/logged out. Clearing stale auth files and generating a fresh QR Code in 3s...');
+          await CloudSync.clearWaAuth();
           try {
             const files = fs.readdirSync(STORAGE_PATHS.authDir);
             for (const f of files) {
@@ -390,8 +398,8 @@ export async function startBot() {
 
         if (!textContent) continue;
 
-        // 4. Unified Ingestion Pipeline (7s Debounce + Per-User TurnSeq Lock)
-        await handleIncomingMessage({
+        // 4. Unified Ingestion Pipeline (Non-blocking Adaptive Debounce + Per-User TurnSeq Lock)
+        handleIncomingMessage({
           phone: senderJid,
           text: textContent,
           source: 'baileys',
@@ -401,7 +409,7 @@ export async function startBot() {
           sendOwnerAlertFn: sendRawWhatsAppMessage,
           isGlobalAiPaused: globalAiPaused,
           debounceMs: DEBOUNCE_MS
-        });
+        }).catch(err => console.error('⚠️ Incoming turn handler error:', err.message));
       }
     });
   } finally {
@@ -410,6 +418,25 @@ export async function startBot() {
 }
 
 function startBackgroundJobs() {
+  // Render Free-Tier Anti-Hibernation Keep-Alive (pings external ingress URL every 8 mins)
+  const externalUrl = process.env.RENDER_EXTERNAL_URL || (process.env.RENDER_SERVICE_NAME ? `https://${process.env.RENDER_SERVICE_NAME}.onrender.com` : null);
+  if (externalUrl) {
+    setInterval(async () => {
+      try {
+        await fetch(`${externalUrl.replace(/\/$/, '')}/health`, {
+          headers: { 'Cache-Control': 'no-cache', 'User-Agent': 'CollegeVidya-KeepAlive/2.0' }
+        });
+      } catch { /* ignore network blip */ }
+    }, 8 * MINUTE);
+  }
+
+  // Periodic WhatsApp session key sync to PostgreSQL every 2 mins
+  setInterval(() => {
+    if (connectionStatus === 'CONNECTED') {
+      CloudSync.syncAuthDir(STORAGE_PATHS.authDir).catch(() => {});
+    }
+  }, 2 * MINUTE);
+
   setInterval(async () => {
     try {
       await runGhostAndFollowUpTick({
@@ -441,15 +468,19 @@ function startBackgroundJobs() {
   }, 1 * MINUTE);
 }
 
-// Section 3.4: Graceful SIGTERM / SIGINT shutdown for Render redeploy
+// Section 3.4: Graceful SIGTERM / SIGINT shutdown for Render redeploy (flushes SQLite + WhatsApp auth to PostgreSQL!)
 function setupGracefulShutdown() {
-  const shutdown = (signal) => {
-    console.log(`\n🛑 Received ${signal}. Flushing SQLite WAL and closing Baileys socket cleanly...`);
+  let shuttingDown = false;
+  const shutdown = async (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`\n🛑 Received ${signal}. Syncing cloud state, flushing SQLite WAL, and closing Baileys cleanly...`);
     try {
       if (activeSock) {
         activeSock.ev.removeAllListeners();
         activeSock.ws?.close();
       }
+      await CloudSync.flushAllBeforeExit(db, STORAGE_PATHS.authDir);
       db.pragma('wal_checkpoint(TRUNCATE)');
       db.close();
     } catch (e) {

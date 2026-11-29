@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import QRCode from 'qrcode';
 import { LeadDB, STORAGE_PATHS } from './database.js';
+import { CloudSync } from './cloudSync.js';
 import { KnowledgeRAG } from './knowledgeRag.js';
 import { inferFromUserText, evaluateEligibility, computeStageAndScore } from './eligibilityEngine.js';
 import { generateCounselorTurn, generateContextualFollowUp } from './llmBrain.js';
@@ -65,6 +66,7 @@ export function startCrmServer({
       wa_connected: conn.status === 'CONNECTED',
       whatsapp: conn.status,
       db_ok: true,
+      cloud_persistence: CloudSync.isEnabled(),
       knowledge_docs: kList.total_docs,
       knowledge_words: kList.total_words,
       uptime_sec: Math.round(process.uptime()),
@@ -356,7 +358,7 @@ export function startCrmServer({
         phone = '919999900001@s.whatsapp.net',
         text,
         reset = false,
-        debounceMs = 2500
+        debounceMs = 600
       } = req.body || {};
       const norm = LeadDB.normalizePhoneJid(phone);
 

@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { CloudSync } from './cloudSync.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,6 +39,7 @@ export function resolveStoragePaths() {
 }
 
 export const STORAGE_PATHS = resolveStoragePaths();
+await CloudSync.restoreOnBoot(STORAGE_PATHS);
 export const db = new Database(STORAGE_PATHS.dbPath);
 
 // Enable WAL mode for high concurrency and crash safety
@@ -512,6 +514,7 @@ export const LeadDB = {
       db.prepare(`UPDATE leads SET ${updates.join(', ')} WHERE phone = ?`).run(...values);
     }
 
+    CloudSync.scheduleDbBackup(db);
     return this.get(norm);
   },
 
@@ -546,6 +549,7 @@ export const LeadDB = {
       db.prepare('UPDATE leads SET last_active_at = ?, last_bot_msg_at = ? WHERE phone = ?').run(now, now, norm);
     }
 
+    CloudSync.scheduleDbBackup(db);
     return res.lastInsertRowid;
   },
 

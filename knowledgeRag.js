@@ -15,21 +15,35 @@ const SEED_DIR = path.join(__dirname, 'seed_knowledge');
  * Summary: ...
  */
 export function parseKnowledgeMarkdown(filename, rawText) {
-  const clean = String(rawText || '').replace(/\r\n/g, '\n').trim();
+  let clean = String(rawText || '').replace(/\r\n/g, '\n').trim();
   const baseId = path.basename(filename, path.extname(filename)).toLowerCase().replace(/[^a-z0-9_-]/g, '_');
 
+  let yamlMeta = {};
+  const fmMatch = clean.match(/^---\n([\s\S]*?)\n---\n?/);
+  if (fmMatch) {
+    for (const line of fmMatch[1].split('\n')) {
+      const idx = line.indexOf(':');
+      if (idx > 0) {
+        const k = line.slice(0, idx).trim().toLowerCase();
+        const v = line.slice(idx + 1).trim();
+        yamlMeta[k] = v;
+      }
+    }
+    clean = clean.slice(fmMatch[0].length).trim();
+  }
+
   const docMatch = clean.match(/^#\s*\[DOC:\s*([a-zA-Z0-9_-]+)\]/m);
-  const doc_id = docMatch ? docMatch[1].trim() : baseId;
+  const doc_id = yamlMeta.doc_id || (docMatch ? docMatch[1].trim() : baseId);
 
   const tagsMatch = clean.match(/^Tags:\s*(.+)$/mi);
   const categoryMatch = clean.match(/^Category:\s*(.+)$/mi);
   const summaryMatch = clean.match(/^Summary:\s*(.+)$/mi);
   const titleMatch = clean.match(/^#\s+(.+)$/m);
 
-  const tags = tagsMatch ? tagsMatch[1].trim() : doc_id.replace(/_/g, ', ');
-  const category = categoryMatch ? categoryMatch[1].trim() : 'Career Guidance';
-  const summary = summaryMatch ? summaryMatch[1].trim() : '';
-  const title = summary || (titleMatch ? titleMatch[1].replace(/\[DOC:\s*[^\]]+\]/i, '').trim() : doc_id) || doc_id;
+  const tags = yamlMeta.tags || (tagsMatch ? tagsMatch[1].trim() : doc_id.replace(/_/g, ', '));
+  const category = yamlMeta.category || (categoryMatch ? categoryMatch[1].trim() : 'Career Guidance');
+  const summary = yamlMeta.summary || (summaryMatch ? summaryMatch[1].trim() : '');
+  const title = yamlMeta.title || summary || (titleMatch ? titleMatch[1].replace(/\[DOC:\s*[^\]]+\]/i, '').trim() : doc_id) || doc_id;
 
   return {
     doc_id,
@@ -198,7 +212,7 @@ export const KnowledgeRAG = {
    * Returns top 2 chunks hard-capped at <= 480 tokens total!
    * Skips retrieval on pure greetings, simple acks, confusion, identity questions, or opt-outs.
    */
-  retrieveTopChunks({ userText = '', lead = {}, detectedIntent = null, topK = 2, maxTokens = 450 }) {
+  retrieveTopChunks({ userText = '', lead = {}, detectedIntent = null, topK = 2, maxTokens = 280 }) {
     const raw = String(userText || '').trim();
     const lower = raw.toLowerCase();
 
@@ -211,16 +225,17 @@ export const KnowledgeRAG = {
       return { chunks: [], doc_ids: [], estimated_tokens: 0 };
     }
 
-    // 2. Only trigger FTS5 RAG when the user's message actually asks about career/branch/scope/benefit/alternatives/validity/custom tech
-    // Skip RAG on simple profile answers like "Btech", "Diploma civil", "Ma job karta hu", "Morning 10 se afternoon 7", "62% Pune"
-    const hasRagTrigger = /\b(fayda|benefit|future|scope|growth|promotion|ceiling|supervisor|foreman|salary|package|ctc|lpa|nahi\s*k[ar]+na|nhi\s*k[ar]+na|no\s*b\.?tech|bca|bba|b\.?e\b|m\.?tech|mba|gulf|dubai|saudi|qatar|abroad|wes|embassy|noc|psu|govt|railway|je|ae|gate|vlsi|semiconductor|chip|embedded|bim|revit|primavera|ev|cad|solidworks|ansys|plc|scada|coding|software|cyber|cloud|ai|data|mining|chemical|automobile|pixhawk|drone|uav|dgca|valid|aicte|ugc|fake|scam|roadmap|confused|confusion|switch)\b/i.test(lower);
+    // 2. Trigger FTS5 RAG when the user's message asks about career/branch/scope/fees/EMI/exams/BGV/documents/comparisons
+    const hasRagTrigger = /\b(fayda|benefit|future|scope|growth|promotion|ceiling|supervisor|foreman|salary|package|ctc|lpa|nahi\s*k[ar]+na|nhi\s*k[ar]+na|no\s*b\.?tech|bca|bba|b\.?e\b|m\.?tech|mba|mca|specialization|finance|analytics|operations|gulf|dubai|saudi|qatar|abroad|wes|embassy|bgv|verification|marksheet|certificate|digilocker|abc\s*id|deb\s*id|noc|psu|govt|railway|je|ae|gate|vlsi|semiconductor|chip|embedded|bim|revit|primavera|ev|cad|solidworks|ansys|plc|scada|coding|software|cyber|cloud|ai|data|mining|chemical|automobile|pixhawk|drone|uav|dgca|valid|aicte|ugc|fake|scam|roadmap|confused|confusion|switch|emi|installment|loan|reimbursement|scholarship|exam|exams|attendance|classes|chhutti|leave|weekend|practical|document|documents|process|apply|admission\s*kaise|compare|difference|farq)\b/i.test(lower);
 
     const ragIntents = new Set([
       'CAREER_CONFUSION_OR_ROADMAP',
       'BRANCH_SCOPE_QUERY',
       'COURSE_REJECTION',
       'VALIDITY_DOUBT',
-      'COMPARISON_REQUEST'
+      'COMPARISON_REQUEST',
+      'PRICE_OBJECTION',
+      'READY_TO_PROCEED'
     ]);
 
     if (!hasRagTrigger && !ragIntents.has(detectedIntent)) {

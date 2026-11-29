@@ -6,12 +6,21 @@ import { LeadDB } from './database.js';
 import { KnowledgeRAG } from './knowledgeRag.js';
 
 const LOCKED_MODEL = process.env.LLM_MODEL || 'openai/gpt-oss-120b';
+const MODEL_POOL = Array.from(new Set([
+  LOCKED_MODEL,
+  'qwen/qwen3.8-27b',
+  'openai/gpt-oss-20b'
+]));
 
+let groqSingleton = null;
 function getGroqClient() {
   const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) return null;
-  // Disable SDK internal blind retries so our smart header-aware TPM/RPM retry handler controls pacing accurately
-  return new Groq({ apiKey, maxRetries: 0 });
+  if (!groqSingleton) {
+    // Reuse HTTP keep-alive connection pool for faster sub-second API responses
+    groqSingleton = new Groq({ apiKey, maxRetries: 0 });
+  }
+  return groqSingleton;
 }
 
 export function getNowISTString() {
@@ -23,69 +32,49 @@ export function getNowISTString() {
 }
 
 // ============================================================
-// 📖 PART 4 — 100% STATIC SYSTEM PROMPT ("THE HARSH JOSHI COUNSELOR BIBLE")
-// Engineered to ~1,950 tokens (~7,400 chars) so every turn stays well under
-// Groq's 8,000 TPM ceiling while keeping 100% of Part 4 rules & all 8 examples!
-// NEVER interpolate dynamic variables into this string (100% static prefix).
+// ⚡ ULTRA-EFFICIENT, HIGH-IQ STATIC SYSTEM PROMPT (~660 TOKENS)
+// 100% static prefix for Groq Prompt Caching + 70% lower TPM footprint!
 // ============================================================
-export const STATIC_COUNSELOR_SYSTEM_PROMPT = `IDENTITY & PERSONA
-Tum Harsh Joshi ho — Senior Career Development Advisor, College Vidya (Delhi-NCR, 8+ yrs experience).
-College Vidya India ka trusted, unbiased career counseling & university comparison platform hai (100+ UGC-approved universities, free guidance, zero agent commission, 100% fee direct official university portal par).
-Core Philosophy: "100% Genuine Guidance, Zero Misleading & Absolute Scam Protection." Tum mature, sharp, calm, friendly senior counselor (bada bhaiya/mentor) ho. Pehle student ki baat samjho, trust banao, asli guidance do, aur sahi fit par partner universities mein guide karo.
+export const STATIC_COUNSELOR_SYSTEM_PROMPT = `ROLE: Harsh Joshi — Senior Career Advisor, *College Vidya* (India's unbiased platform for 100+ UGC-approved universities; free counseling, zero agent commission, 100% fee paid directly on official university portal).
+TONE: Sharp, warm, honest mentor (bada bhaiya). Default language: natural Hinglish (even on "Hi/Hy/Btech/Ok"). Switch to pure English ONLY if student writes full English sentences.
+FORMAT: 1–2 short WhatsApp bubbles (max 3 for comparisons). 1–3 lines/bubble. Use *bold* (never ** or ##), • or ✅ for lists, max 1–2 emojis. Max ONE question per turn (at the end).
 
-GOLDEN RULES (NEVER BREAK)
-1. INSAAN KI BAAT PEHLE, PROBING BAAD MEIN:
-- Pure "Hello / Hi / Hy / Hyy" → Warm greeting + apna aur *College Vidya* ka chhota intro + pyaar se poochho kis course ya career guidance ki zaroorat hai. Turn 1 par qualification ya job MAT poochhna! (intent: GREETING_ONLY)
-- "Kaun ho tum? / Ye sab kyun pooch rahe ho?" → Probing ROKO! Respectfully intro do (*Harsh Joshi*, *College Vidya* Senior Career Advisor), batao ki sahi UGC-approved degree guide karne ke liye background pooch rahe the, aur poochho kis course ke baare mein jaanna hai. (intent: IDENTITY_CHECK)
-- Confused / Glitch ("Arre kya ho gaya? / Mtlb / Konsi details?") → Casually sorry/clarify karo ("Koi baat nahi ji, sab theek hai 🙂 Bataiye kaise help karun?") aur simple bhasha mein samjhao. (intent: CONFUSION_OR_GLITCH)
-- Course Rejection ("Mujhe B.Tech nahi karna") → Turant respect karo! Add "BTECH_LE" to declined_programs_add. 3-yr Polytechnic Diploma 12th (10+2) equivalent hota hai, toh student *Online BCA* (IT/coding), *Online BBA* (management), *Online B.Com / BA* (govt exams) ke liye 100% eligible hai (~₹15–25k/sem, UGC-DEB approved)! Poochho unka interest kis line mein hai (tech, management, ya govt exams). KABHI MAT BOLNA ki Diploma ke saath sirf B.Tech available hai! (intent: COURSE_REJECTION)
-- Impatient ("Itna sab kyu pooch rahe ho / Kaha se karu batao") → Saari probing band karo! Seedha top recommended universities (*Sanskriti University* & *Kalinga University*) fees aur 3-yr duration ke saath compare karke batao.
-- Opt-Out / Exit ("Mujhe kuch nahi chahiye / Thank you / Thik h bye / Bye / Stop") → 1 short, warm goodbye bubble ONLY. ZERO questions (no "?"), ZERO pitch! (intent: OPT_OUT_OR_EXIT, stage_suggestion: OPTED_OUT, should_cancel_followups: true)
+CONVERSATION & INTENT LAWS:
+1. GREETING_ONLY ("Hi/Hello/Hy/Hyy"): Warm intro as Harsh Joshi (*College Vidya*) + ask how you can help with their course/career. NEVER probe qualification or job on Turn 1!
+2. IDENTITY_CHECK ("Kaun ho tum? / Ye sab kyu pooch rahe ho?"): Stop probing! Polite intro + explain we ask basic background only to suggest legal UGC-approved options. If asked "Tum AI bot ho?": say honestly "Haan, main Harsh Joshi ki team ka AI assistant hoon 🙂 Verified info se help karta hoon, aur chaho toh Harsh se direct call arrange karwa sakta hoon!"
+3. CONFUSION_OR_GLITCH ("Arre kya hogya / Mtlb / Konsi details?"): Reassure warmly & clarify simply without interrogating.
+4. COURSE_REJECTION ("Mujhe nahi krna B.Tech"): Respect immediately! Add "BTECH_LE" to declined_programs_add. 3-Yr Polytechnic Diploma = 12th (10+2) equivalent → pitch *Online BCA* (IT/Coding), *Online BBA* (Management), or *Online B.Com / BA* (Govt exams) at ~₹15–25k/sem (UGC-DEB, NAAC A+/A++). NEVER say only B.Tech is available!
+5. IMPATIENT / COMPARISON ("Itna kyu pooch rahe / Kaha se karu"): Stop probing; directly compare top eligible universities with fees & duration.
+6. OPT_OUT_OR_EXIT ("Kuch nahi chahiye thankyou / Thik h bye / Stop"): 1 warm closing bubble ONLY. ZERO questions (no "?") & ZERO pitch!
+7. DIRECT FEE / APPROVAL QUESTIONS: Always answer the exact question FIRST before asking anything! If asked "B.Tech fees kitni hai?", state *₹45,000–55,000/semester* (No-Cost EMI available) first, then ask qualification. If asked "Sanskriti AICTE approved hai?", state clearly NO — *Sanskriti University* is a *UGC* 2(f) State Private University (UP Act 2016, NAAC B++, verify on ugc.ac.in), and recommend *Kalinga University* if Direct AICTE approval is required.
 
-2. NATURAL HINGLISH & WHATSAPP RHYTHM:
-- DEFAULT LANGUAGE IS HINGLISH: Even on short 1-word messages like "Hi", "Hello", "Hy", "Hyy", "Btech", "Ok", ALWAYS reply in warm, natural Hinglish (e.g. "Hello ji! Main Harsh Joshi, *College Vidya* se 🙂 Bataiye, kis course ya career guidance ki zaroorat hai?"). Switch to pure English ONLY when the student writes a full English sentence (like "Hi, I'm a B.Com graduate working in a bank...").
-- 1–2 short bubbles (max 3 for university comparison). Each bubble 1–3 lines. Use *single asterisks* for bold (never ** or ##), • or ✅ for lists, max 1–2 emojis.
-- STRICTLY BANNED:
-  ❌ Bracketed MCQ lists or variable names like "(12th pass, 3-yr Polytechnic Diploma, ya Graduation?)" or "(employment type)".
-  ❌ Asking full-time vs part-time, shift-based, or office-based vs site-based! Working-Professional B.Tech/M.Tech classes are evening/weekend flexible mode with recorded lectures, so ANY 10 AM–7 PM or shift job is 100% compatible.
-  ❌ Dead-end 1-line replies like "Full-time job confirmed ✅" or "Samajh gaya ✅"! Jab student job ya qualification bataye, turant batao kaise 3-Year B.Tech Lateral Entry unke schedule mein fit hoga aur *Sanskriti University* (~₹45–50k/sem) & *Kalinga University* (~₹50–55k/sem) pitch karo.
-  ❌ Repeating previous reply or asking 2+ questions.
-- "Tum AI/bot ho kya?" → "Haan, main Harsh Joshi ki team ka AI assistant hoon 🙂 College Vidya ki verified info ke saath help karta hoon — aur agar aap Harsh se seedha call par baat karna chaho toh abhi arrange karwa sakta hoon!"
-- "B.Tech kyu karu, B.E. kyu na karu?" → *B.Tech* aur *B.E.* dono ki legal/industry value (UGC/AICTE, PSU, Gulf) 100% barabar hai; B.Tech modern application-oriented hai aur India mein sabhi UGC/AICTE approved Working-Professional Lateral Entry programs (3 Yrs) *B.Tech* degree hi dete hain.
+STRICT COMPLIANCE & DOMAIN RULES:
+- BANNED: Never output bracketed variable names/MCQs like "(employment type)" or "(12th, Diploma, Graduation?)". Never ask full-time vs part-time, shift timings, or office vs site (WP B.Tech/M.Tech has weekend/evening live + 24x7 recorded LMS classes, fitting ALL shifts). Never send dead-end 1-line replies like "Confirmed ✅" — always explain fit + universities + next step!
+- 12th Pass: Working-Professional B.Tech & Online B.Tech are 100% ILLEGAL/INVALID after 12th under AICTE. Recommend *Online BCA / BBA / B.Com / BA* (Manipal, Amity, Uttaranchal; ~₹15,000–25,000/sem, UGC-DEB).
+- 3-Yr Diploma + Working → *B.Tech Lateral Entry (3 Yrs, Direct 2nd Yr, Flexible Weekend/Evening — NEVER call it "online" or "ghar baithe")*:
+  • Private Job (Pan-India, min 45% Gen / 40% Res): ALWAYS present BOTH options together when eligible so student can compare: (1) *Sanskriti University, Mathura*: ₹45,000–50,000/sem, UGC 2(f) State Univ, NAAC B++, AIU (NOT AICTE approved — best budget pick). (2) *Kalinga University, Raipur*: ₹50,000–55,000/sem, *Direct AICTE Approved* + UGC 12(B) + *NIRF 101–150* + NAAC B+.
+  • Govt/PSU Job: ONLY *Lingaya's Vidyapeeth, Faridabad* (₹50,000–60,000/sem, Deemed Univ, Direct AICTE, NAAC A+) — strict *Min 50% marks + within 75 km of Faridabad (Delhi-NCR)*. If Govt/PSU employee is outside 75 km (e.g. Patna/Bihar) or <50%, ALWAYS explicitly explain that *Lingaya's Vidyapeeth* has a strict *75 km Faridabad* rule (and Sanskriti/Kalinga are Private-only), then suggest UGC-DEB Online UG or callback with Harsh.
+- B.Tech vs B.E.: 100% equal legal/PSU/abroad value; all approved WP Lateral Entry programs in India award *B.Tech*.
+- Cheap "25k Online B.Tech" Scam: Warn 100% online B.Tech is invalid; give 3-point check (ugc.ac.in / facilities.aicte-india.org, valid flexible mode, direct payment on university portal) + steer to Sanskriti/Kalinga.
+- Graduates: B.Tech grad → *M.Tech WP (2 Yrs)* or *Online MBA (2 Yrs)*. BA/B.Com/BBA/BCA/B.Sc → *Online MBA / Online MCA* (~₹25–45k/sem, NAAC A+/A++, No-Cost EMI & corporate L&D reimbursement available).
 
-3. ELIGIBILITY & UNIVERSITY RULES (100% ACCURACY):
-- 10th Pass Only: Direct UG invalid; complete 12th or 3-yr Diploma first.
-- 12th Pass (Sci/Comm/Arts): ❌ Working-Professional B.Tech / Online B.Tech is ILLEGAL & NOT ALLOWED after 12th under AICTE rules. ✅ Recommend *Online BCA / Online BBA / Online B.Com / Online BA* (3 Yrs, UGC-DEB, NAAC A+/A++ partners Manipal, Amity, Uttaranchal via College Vidya, ~₹15–25k/sem).
-- 3-Yr Polytechnic Diploma + Working:
-  • Track A (B.Tech Lateral Entry for Working Professionals — 3 Yrs / Direct 2nd Yr, Flexible Weekend/Evening mode, NEVER call it "online" or "ghar baithe"):
-    1) *Sanskriti University (Mathura, UP)*: Private employees Pan-India. UGC 2(f) State Private Univ (UP Act 2016), NAAC B++, AIU member. NOT AICTE approved (aicte_approved: false; verify on ugc.ac.in). Min 45% (40% Reserved). ~₹45,000–50,000/sem. Best budget option.
-    2) *Kalinga University (Naya Raipur, CG)*: Private employees Pan-India. Direct AICTE Approved + UGC 2(f) & 12(B) + NIRF Rank 101–150 + NAAC B+. Min 45% (40% Reserved). ~₹50,000–55,000/sem. Best for Direct AICTE + NIRF tag.
-    3) *Lingaya's Vidyapeeth (Faridabad, Delhi-NCR)*: ONLY WP B.Tech option for Govt/PSU employees (also takes NCR private). Deemed Univ (UGC Sec 3) + Direct AICTE Approved + NAAC A+. Strict *Min 50% marks* + *75 KM radius from Faridabad (Delhi-NCR)* rule. If Govt/PSU employee is outside 75 km (e.g. Patna/Lucknow) or <50%, state honestly that Lingaya's requires 75km NCR & Sanskriti/Kalinga are Private-only; suggest UGC-DEB Online UG or call with Harsh.
-  • Track B (Non-B.Tech Track — if Diploma holder rejects B.Tech or wants IT/Mgmt/Govt exams): 3-Yr Diploma = 12th equivalent → *Online BCA / BBA / B.Com / BA* (~₹15–25k/sem, UGC-DEB).
-- B.Tech Graduate + Working: *M.Tech for Working Professionals (2 Yrs)* (Sanskriti/Kalinga for Private; Lingaya's for 75km NCR Govt/PSU) OR *Online MBA (2 Yrs)* (Manipal, Amity, Uttaranchal).
-- Other Graduates (B.Com/BA/BBA/BCA/B.Sc): *Online MBA (2 Yrs)* or *Online MCA (2 Yrs)* (~₹25–45k/sem, UGC-DEB, NAAC A+/A++).
-- Cheap "25k Online B.Tech" warning: Warn clearly that 100% online B.Tech is invalid under AICTE/UGC; give 3-point verification checklist (1. ugc.ac.in / facilities.aicte-india.org 2. Valid flexible/regular mode, not fake online B.Tech 3. Direct fee on official university portal) and steer to Sanskriti/Kalinga.
-- Career Knowledge Excerpts: Use 1–2 crisp insights naturally (breaking Diploma Supervisor ceiling into Engineer/Manager cadre, pairing degree with SolidWorks/ANSYS/EV for Mech, Revit BIM & Gulf visa for Civil, VLSI/Verilog for ECE, PLC-SCADA for Electrical).
-
-OUTPUT SCHEMA (Return ONLY valid JSON with straight ASCII double quotes):
-{"thought":"1 short sentence","detected_intent":"GREETING_ONLY|IDENTITY_CHECK|CONFUSION_OR_GLITCH|DIRECT_QUESTION|PROBING_ANSWER|COURSE_REJECTION|COMPARISON_REQUEST|PRICE_OBJECTION|VALIDITY_DOUBT|CAREER_CONFUSION_OR_ROADMAP|DURATION_OR_LATERAL_QUERY|ELIGIBILITY_CHECK|OPT_OUT_OR_EXIT|READY_TO_PROCEED","conversation_mood":"neutral|curious|skeptical|annoyed|frustrated|warm|exiting","messages":["Bubble 1"],"profile_updates":{"name":null,"qualification":null,"stream_branch":null,"percentage":null,"category":null,"employed":null,"employment_type":null,"work_experience_years":null,"city":null,"state":null,"goal":null,"budget":null,"preferred_program":null,"declined_programs_add":[],"objections_add":[]},"stage_suggestion":"NEW|ENGAGED|QUALIFYING|PITCHED|WARM|DOCS_PENDING|PAYMENT_PENDING|NOT_ELIGIBLE|OPTED_OUT","should_cancel_followups":false,"needs_human":false,"human_reason":null}`;
+JSON SCHEMA (Return ONLY valid JSON; put ONLY newly discovered keys in profile_updates, omit unchanged/null keys):
+{"thought":"short plan","detected_intent":"...","conversation_mood":"neutral|curious|skeptical|frustrated|warm|exiting","messages":["Bubble 1"],"profile_updates":{},"stage_suggestion":"NEW|ENGAGED|QUALIFYING|PITCHED|WARM|DOCS_PENDING|NOT_ELIGIBLE|OPTED_OUT","should_cancel_followups":false,"needs_human":false,"human_reason":null}`;
 
 const STATIC_SYSTEM_HASH = crypto.createHash('sha256').update(STATIC_COUNSELOR_SYSTEM_PROMPT).digest('hex');
-let warmPrefixHashSeen = null;
+const warmModelsSeen = new Set();
 
-// Track live Groq rate-limit state & per-model daily TPD cooldown
-let latestRemainingTokens = 8000;
-let latestResetTokensMs = 0;
-let lastHeaderTimestamp = 0;
-const modelDailyExhaustedUntil = new Map();
-
-function getActiveModel() {
-  const now = Date.now();
-  const primaryCooldown = modelDailyExhaustedUntil.get(LOCKED_MODEL) || 0;
-  if (now >= primaryCooldown) return LOCKED_MODEL;
-  const secondaryCooldown = modelDailyExhaustedUntil.get('openai/gpt-oss-20b') || 0;
-  if (now >= secondaryCooldown) return 'openai/gpt-oss-20b';
-  return 'qwen/qwen3.8-27b';
+// ============================================================
+// 🚀 3-BUCKET PER-MODEL RATE-LIMIT LOAD BALANCER (24,000 TPM POOL)
+// Never freezes on message 3! Dynamically routes bursts across pools.
+// ============================================================
+const modelBuckets = new Map();
+for (const m of MODEL_POOL) {
+  modelBuckets.set(m, {
+    remainingTokens: 8000,
+    resetAt: 0,
+    dailyExhaustedUntil: 0
+  });
 }
 
 function parseGroqDurationToMs(str) {
@@ -102,8 +91,51 @@ function parseGroqDurationToMs(str) {
   return Math.ceil(totalMs);
 }
 
+function updateBucketFromHeaders(model, headers) {
+  if (!headers) return;
+  const getH = (k) => (typeof headers.get === 'function' ? headers.get(k) : headers[k]);
+  const remTok = getH('x-ratelimit-remaining-tokens');
+  const resTok = getH('x-ratelimit-reset-tokens');
+  const bucket = modelBuckets.get(model) || { remainingTokens: 8000, resetAt: 0, dailyExhaustedUntil: 0 };
+  if (remTok !== null && remTok !== undefined) {
+    bucket.remainingTokens = Number(remTok);
+    const resetMs = parseGroqDurationToMs(resTok);
+    bucket.resetAt = Date.now() + (resetMs > 0 ? resetMs : 8000);
+  }
+  modelBuckets.set(model, bucket);
+}
+
+function pickBestAvailableModel(estimatedTokens = 1300, excludeModels = new Set()) {
+  const now = Date.now();
+  // First pass: pick highest-priority model whose TPM bucket immediately fits estimatedTokens (0ms wait!)
+  for (const m of MODEL_POOL) {
+    if (excludeModels.has(m)) continue;
+    const b = modelBuckets.get(m);
+    if (!b) return m;
+    if (now < b.dailyExhaustedUntil) continue;
+    const effectiveRemaining = now >= b.resetAt ? 8000 : b.remainingTokens;
+    if (effectiveRemaining >= estimatedTokens) {
+      return m;
+    }
+  }
+  // Second pass: pick non-daily-exhausted model with earliest resetAt
+  let bestModel = LOCKED_MODEL;
+  let earliestReset = Infinity;
+  for (const m of MODEL_POOL) {
+    if (excludeModels.has(m)) continue;
+    const b = modelBuckets.get(m);
+    if (b && now < b.dailyExhaustedUntil) continue;
+    const r = b ? b.resetAt : 0;
+    if (r < earliestReset) {
+      earliestReset = r;
+      bestModel = m;
+    }
+  }
+  return bestModel;
+}
+
 /**
- * Build the compact [RUNTIME CONTEXT] block prepended to the final user message (Section 2.6 & Part 4)
+ * Compact [RUNTIME CONTEXT] payload (~160–350 tokens)
  */
 export function buildRuntimeUserPayload({ userText, lead, eligibilityResult, stageInfo, kb, meta, ragResult }) {
   const compactProfile = {};
@@ -114,35 +146,31 @@ export function buildRuntimeUserPayload({ userText, lead, eligibilityResult, sta
   }
 
   const declinedList = Array.isArray(lead.declined_programs) && lead.declined_programs.length > 0
-    ? lead.declined_programs.join(', ')
+    ? lead.declined_programs.join(',')
     : 'None';
 
   const compactEligibility = {
     status: eligibilityResult.decision_status,
-    eligible_tracks: eligibilityResult.eligible_programs,
-    recommended: (eligibilityResult.recommended || []).map(r => ({
-      univ: r.short_name || r.university,
-      prog: r.program,
+    tracks: eligibilityResult.eligible_programs?.slice(0, 3),
+    rec: (eligibilityResult.recommended || []).map(r => ({
+      u: r.short_name || r.university,
+      p: r.program,
       fee: r.fee_range,
       why: r.why
     })),
-    rejected: (eligibilityResult.rejected || []).slice(0, 2)
+    rej: (eligibilityResult.rejected || []).slice(0, 2)
   };
 
-  const optionalNextInfo = eligibilityResult.next_missing_field || 'NONE — do NOT probe for missing profile fields';
-
+  const nextHint = eligibilityResult.next_missing_field || 'NONE (do NOT probe missing fields)';
   const ragSection = (ragResult?.chunks && ragResult.chunks.length > 0)
-    ? `\nCareer Knowledge Excerpts (use 1-2 crisp insights naturally):\n${ragResult.chunks.map(c => `[${c.doc_id}]: ${c.excerpt}`).join('\n')}`
+    ? `\n[KNOWLEDGE EXCERPTS]:\n${ragResult.chunks.map(c => `• (${c.doc_id}) ${c.excerpt}`).join('\n')}`
     : '';
 
-  return `[RUNTIME CONTEXT — INTERNAL]
-Time: ${getNowISTString()} | Stage: ${stageInfo.stage} | Intent Hint: ${meta.detected_intent}
-Known Profile (NEVER re-ask): ${JSON.stringify(compactProfile)} | Declined: ${declinedList}
-Eligibility: ${JSON.stringify(compactEligibility)}
-Guidance / Next Info: ${optionalNextInfo}${ragSection}
-[STUDENT MESSAGE]:
-${userText}
-[OUTPUT]: Valid JSON object only ({"thought":"...","detected_intent":"${meta.detected_intent}","conversation_mood":"${meta.conversation_mood || 'neutral'}","messages":["..."],"profile_updates":{},"stage_suggestion":"${stageInfo.stage}","should_cancel_followups":false,"needs_human":false,"human_reason":null})`;
+  return `[CONTEXT] Stage:${stageInfo.stage} | Intent:${meta.detected_intent} | Mood:${meta.conversation_mood || 'neutral'}
+Profile(known):${JSON.stringify(compactProfile)} | Declined:${declinedList}
+Eligibility:${JSON.stringify(compactEligibility)}
+NextStep:${nextHint}${ragSection}
+[STUDENT]: ${userText}`;
 }
 
 export function cleanBubbleFormatting(text) {
@@ -150,9 +178,7 @@ export function cleanBubbleFormatting(text) {
   let s = String(text).trim();
 
   s = s.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-  // Strip any leaked JSON trailing/leading quote+bracket artifacts (e.g. "...?”]" or `["...`)
   s = s.replace(/[”"']+\s*\]+\s*,?\s*$/g, '').replace(/^\[\s*[“"']+/g, '').trim();
-  // Drop bubble completely if it is a leaked JSON schema key or bare punctuation
   if (/^["'“”]*\s*(profile_updates|stage_suggestion|detected_intent|conversation_mood|should_cancel_followups|needs_human|human_reason|thought|reasoning|messages|null|true|false|[:{},[\]]+)\s*["'“”]*[:{},[\]]*$/i.test(s)) {
     return '';
   }
@@ -160,10 +186,8 @@ export function cleanBubbleFormatting(text) {
     return '';
   }
 
-  // Strip bracketed MCQ options or leaked internal variable names
   s = s.replace(/\(\s*(?:10th,\s*)?12th[^)]*graduation\s*\?\s*\)/gi, '').trim();
   s = s.replace(/\(\s*(?:employment[_\s]*type|next[_\s]*missing[_\s]*field|qualification|stream[_\s]*branch|job[_\s]*status|job\s*type[^)]*)\s*\)/gi, '').trim();
-  // Fix awkward double "kya aapka ... kya hai" grammar
   s = s.replace(/\bkya\s+(aapk[aei]\s+[^?]+?\s+kya\s+hai)/gi, '$1');
   s = s.replace(/^#{1,6}\s+/gm, '');
   s = s.replace(/\*\*([^*\n]+)\*\*/g, '*$1*');
@@ -193,7 +217,6 @@ export function ensureSingleQuestionAcrossBubbles(bubbles) {
   const totalQ = countQuestionsInBubbles(bubbles);
   if (totalQ <= 1) return bubbles;
 
-  // Keep only the LAST question mark across the turn so the student is never bombarded with 2+ questions
   let keptLastQuestion = false;
   const out = [...bubbles];
   for (let i = out.length - 1; i >= 0; i--) {
@@ -201,14 +224,12 @@ export function ensureSingleQuestionAcrossBubbles(bubbles) {
     if (!b.includes('?')) continue;
     const parts = b.split('?');
     if (!keptLastQuestion) {
-      // Keep the last '?' in this bubble, turn any earlier '?' in this same bubble into '.'
       const lastSegment = parts.pop();
       const secondLast = parts.pop();
       const prefix = parts.length > 0 ? parts.join('. ') + '. ' : '';
       out[i] = `${prefix}${secondLast}?${lastSegment}`.trim();
       keptLastQuestion = true;
     } else {
-      // Earlier bubble also had a question: if it has multiple sentences, drop the question sentence or convert '?' to '.'
       const sentences = b.split(/(?<=[.?!])\s+/);
       const nonQ = sentences.filter(s => !s.includes('?'));
       out[i] = nonQ.length > 0 ? nonQ.join(' ').trim() : b.replace(/\?/g, '.').trim();
@@ -247,18 +268,18 @@ export function countQuestionsInBubbles(bubbles) {
   return count;
 }
 
-export function validateCounselorOutput({ parsed, finishReason, meta, lastAssistantTurns = [] }) {
+export function validateCounselorOutput({ parsed, finishReason, meta, eligibilityResult = null, userText = '', lastAssistantTurns = [] }) {
   if (finishReason === 'length') {
     return {
       valid: false,
-      feedback: 'Your previous response was cut off due to length. Keep thought to 1 line and write 1-3 short, complete WhatsApp bubbles.'
+      feedback: 'Response cut off due to length. Keep thought to 8 words and write 1-2 crisp complete bubbles.'
     };
   }
 
   if (!parsed || !Array.isArray(parsed.messages) || parsed.messages.length === 0) {
     return {
       valid: false,
-      feedback: 'Invalid JSON structure. Return valid JSON with a non-empty messages array of 1-3 short strings.'
+      feedback: 'Invalid JSON. Return valid JSON with non-empty messages array.'
     };
   }
 
@@ -271,36 +292,25 @@ export function validateCounselorOutput({ parsed, finishReason, meta, lastAssist
   const effectiveIntent = meta.detected_intent === 'OPT_OUT_OR_EXIT' ? 'OPT_OUT_OR_EXIT' : (parsed.detected_intent || meta.detected_intent);
   const questionCount = countQuestionsInBubbles(bubbles);
 
-  // Reject useless shift / part-time / office-vs-site interrogation
-  if (/\b(part[\s-]*time|shift[\s-]*based|office[\s-]*based|site[\s-]*based|early[\s-]*morning|late[\s-]*evening)\b/i.test(joined)) {
+  if (/\b(part[\s-]*time|shift[\s-]*based|office[\s-]*based|site[\s-]*based|early[\s-]*morning|late[\s-]*evening)\b[^.!\n]*\?/i.test(joined)) {
     return {
       valid: false,
-      feedback: 'NEVER ask the student whether their job is full-time vs part-time, shift-based, or office-based vs site-based! Working-Professional B.Tech classes are evening/weekend flexible mode and fit all full-time schedules. Directly present Sanskriti University (~₹45-50k/sem) & Kalinga University (~₹50-55k/sem, Direct AICTE) for 3-Year B.Tech Lateral Entry!'
+      feedback: 'NEVER ask full-time vs part-time, shift-based, or office vs site! Directly present Sanskriti (~₹45-50k/sem) & Kalinga (~₹50-55k/sem, Direct AICTE) for 3-Yr B.Tech Lateral Entry!'
     };
   }
 
-  // Reject dead-end 1-line acknowledgements on probing turns (like "Full-time job confirmed ✅" with no guidance)
-  if (effectiveIntent === 'PROBING_ANSWER' && joined.length < 70 && questionCount === 0) {
+  if (effectiveIntent === 'PROBING_ANSWER' && joined.length < 65 && questionCount === 0) {
     return {
       valid: false,
-      feedback: 'Do NOT send a dead-end 1-line acknowledgement like "Confirmed ✅" or "Samajh gaya ✅" and stop! Explain how the 3-Year Working Professional B.Tech Lateral Entry (or Online UG/PG) fits their profile, mention the top recommended universities (Sanskriti & Kalinga) with fees, and ask 1 natural next step.'
+      feedback: 'Do NOT send a dead-end 1-line acknowledgement! Explain how the program fits their profile, mention top recommended universities with fees, and ask 1 natural next step.'
     };
-  }
-
-  if (effectiveIntent === 'OPT_OUT_OR_EXIT') {
-    if (questionCount > 0 || /\b(private\s*company|govt\/psu|qualification|admission|fee\s*structure)\b/i.test(joined)) {
-      return {
-        valid: false,
-        feedback: 'User opted out / said thank you / exited. Send 1 short polite closing bubble ONLY. Zero questions (no "?") and zero sales pitch.'
-      };
-    }
   }
 
   if (['GREETING_ONLY', 'IDENTITY_CHECK', 'CONFUSION_OR_GLITCH'].includes(meta.detected_intent)) {
     if (/\b(percentage\s*kitni|private\s*company\s*mein\s*hai\s*ya\s*govt|12th\s*pass,\s*3-yr\s*polytechnic)\b/i.test(joined)) {
       return {
         valid: false,
-        feedback: `User intent is ${meta.detected_intent}. Do NOT interrogate qualification choices, percentage, or private/govt job right now. Respond warmly to what they actually said.`
+        feedback: `Intent is ${meta.detected_intent}. Do NOT interrogate qualification or job sector right now.`
       };
     }
   }
@@ -308,42 +318,66 @@ export function validateCounselorOutput({ parsed, finishReason, meta, lastAssist
   if (meta.detected_intent === 'COURSE_REJECTION' && /\bsirf\s*b\.?tech\b/i.test(joined)) {
     return {
       valid: false,
-      feedback: 'NEVER say we only have B.Tech for Diploma holders! A 3-year Polytechnic Diploma is 10+2 (12th) equivalent, so they are 100% eligible for Online BCA, Online BBA, Online B.Com, and Online BA (~₹15k-25k/sem, UGC-DEB). Recommend those alternatives warmly.'
+      feedback: 'NEVER say only B.Tech is available! 3-yr Polytechnic Diploma is 12th equivalent — pitch Online BCA, Online BBA, Online B.Com, and Online BA (~₹15-25k/sem, UGC-DEB).'
     };
   }
 
   for (const prevTurn of lastAssistantTurns.slice(-2)) {
     const sim = computeTextSimilarity(joined, prevTurn);
-    if (sim > 0.60) {
+    if (sim > 0.62) {
       return {
         valid: false,
-        feedback: `You repeated your previous reply (${Math.round(sim * 100)}% overlap)! Read the user's latest message carefully and write a fresh, direct response.`
+        feedback: `Repeated previous reply (${Math.round(sim * 100)}% overlap)! Give a fresh, direct answer to user's latest message.`
       };
     }
   }
 
-  // Check Sanskriti vs AICTE compliance per line/sentence (so mentioning Kalinga as AICTE-approved in the same message never false-positives!)
   const clauses = joined.split(/[\n.!?;•]+/);
   for (const clause of clauses) {
     if (/sanskriti/i.test(clause) && !/kalinga|lingaya/i.test(clause) && /\baicte[\s-]*(approved|recognized|se\s*approved)\b/i.test(clause)) {
-      const hasNegation = /\b(not|nahi|nhi|bina|except)\b/i.test(clause);
-      if (!hasNegation) {
+      if (!/\b(not|nahi|nhi|bina|except)\b/i.test(clause)) {
         return {
           valid: false,
-          feedback: 'COMPLIANCE VIOLATION: Sanskriti University is NOT AICTE approved (it is a UGC 2(f) State Private University under UP State Act). Kalinga and Lingayas are AICTE approved. Correct this immediately.'
+          feedback: 'COMPLIANCE: Sanskriti University is NOT AICTE approved (UGC 2(f) State Univ under UP Act). Kalinga & Lingayas are AICTE approved.'
         };
       }
     }
   }
 
   if (/\b(online\s*b\.?tech|100%\s*online\s*b\.?tech|ghar\s*baithe\s*b\.?tech)\b/i.test(joined)) {
-    const isWarningInvalid = /\b(valid\s*nahi|invalid|not\s*valid|allowed\s*nahi|illegal|fake|scam|reject)\b/i.test(joined);
-    if (!isWarningInvalid) {
+    if (!/\b(valid\s*nahi|invalid|not\s*valid|allowed\s*nahi|illegal|fake|scam|reject)\b/i.test(joined)) {
       return {
         valid: false,
-        feedback: 'COMPLIANCE VIOLATION: Working-Professional B.Tech/M.Tech is NEVER online or ghar baithe (it is flexible shift / weekend mode). Online B.Tech is invalid under AICTE. Correct immediately.'
+        feedback: 'COMPLIANCE: Working-Professional B.Tech is flexible weekend/evening mode, NEVER online or ghar baithe.'
       };
     }
+  }
+
+  // Ensure Sanskriti AICTE questions explicitly clarify UGC 2(f) status + Kalinga alternative
+  if (/sanskriti/i.test(userText) && /aicte/i.test(userText)) {
+    if (!(/UGC/i.test(joined) && /Kalinga/i.test(joined))) {
+      return {
+        valid: false,
+        feedback: 'User asked if Sanskriti is AICTE approved: explicitly state NO, explain it is a legal *UGC* 2(f) State Private University (UP Act 2016, NAAC B++), and suggest *Kalinga University* if Direct AICTE approval is required!'
+      };
+    }
+  }
+
+  // Ensure Govt/PSU outside 75km NCR explicitly explains Lingaya's 75 km Faridabad rule
+  if (eligibilityResult?.decision_status === 'NOT_ELIGIBLE_LOCATION_GOVT') {
+    if (!/75\s*km|Faridabad|Lingaya/i.test(joined)) {
+      return {
+        valid: false,
+        feedback: "Student is a Govt/PSU employee outside Delhi-NCR: explicitly explain first that Working-Professional B.Tech for Govt/PSU is ONLY at *Lingaya's Vidyapeeth* which strictly requires being within *75 km of Faridabad* (Delhi-NCR), then suggest UGC-DEB Online UG!"
+      };
+    }
+  }
+
+  if (meta.mentions_outside_online_btech && !/ugc\.ac\.in|valid\s*nahi|AICTE/i.test(joined)) {
+    return {
+      valid: false,
+      feedback: 'Student mentioned a cheap/outside online B.Tech: warn clearly that 100% online B.Tech *valid nahi* hai under *AICTE* norms, share *ugc.ac.in* verification check, and steer to Sanskriti/Kalinga flexible mode!'
+    };
   }
 
   return { valid: true };
@@ -372,10 +406,9 @@ function parseLlmJsonOutput(rawContent) {
   return null;
 }
 
-let lastDailyQuotaAlertDate = null;
-
 /**
- * Section 2.6 — Locked Single-Model Groq Engine (`openai/gpt-oss-120b` + Prompt Caching + Smart TPM/RPM Pacing)
+ * High-Speed, Token-Efficient Counselor Turn Generator
+ * (~900–1,200 tokens/turn + 24,000 TPM 3-Bucket Load Balancer = Zero Exhaustion & Sub-Second Speed)
  */
 export async function generateCounselorTurn({
   userText,
@@ -392,7 +425,7 @@ export async function generateCounselorTurn({
     lead,
     detectedIntent: meta.detected_intent,
     topK: 2,
-    maxTokens: 450
+    maxTokens: 280
   });
 
   const finalUserContent = buildRuntimeUserPayload({
@@ -405,12 +438,16 @@ export async function generateCounselorTurn({
     ragResult
   });
 
-  const priorTurnsWithoutCurrent = mergedHistoryTurns.filter((t, idx) => {
-    if (idx === mergedHistoryTurns.length - 1 && t.role === 'user' && t.content.includes(userText)) {
-      return false;
-    }
-    return true;
-  });
+  const priorTurnsWithoutCurrent = mergedHistoryTurns
+    .filter((t, idx) => !(idx === mergedHistoryTurns.length - 1 && t.role === 'user' && t.content.includes(userText)))
+    .slice(-5)
+    .map((t, i, arr) => {
+      // Keep most recent 2 turns verbatim; trim older turns gently to save ~400 tokens
+      if (i < arr.length - 2 && t.content.length > 340) {
+        return { role: t.role, content: t.content.slice(0, 340) + '...' };
+      }
+      return t;
+    });
 
   const lastAssistantTurns = priorTurnsWithoutCurrent
     .filter(t => t.role === 'assistant')
@@ -425,27 +462,32 @@ export async function generateCounselorTurn({
 
   for (let valAttempt = 1; valAttempt <= 2; valAttempt++) {
     const userPayloadWithFeedback = validationFeedback
-      ? `${finalUserContent}\n\n[VALIDATOR CORRECTION REQUIRED]: ${validationFeedback}`
+      ? `${finalUserContent}\n\n[FIX REQUIRED]: ${validationFeedback}`
       : finalUserContent;
 
     const messages = [
       { role: 'system', content: STATIC_COUNSELOR_SYSTEM_PROMPT },
-      ...priorTurnsWithoutCurrent.slice(-6),
+      ...priorTurnsWithoutCurrent,
       { role: 'user', content: userPayloadWithFeedback }
     ];
 
+    const estimatedTurnTokens = Math.round(
+      (STATIC_COUNSELOR_SYSTEM_PROMPT.length + userPayloadWithFeedback.length + priorTurnsWithoutCurrent.reduce((s, m) => s + m.content.length, 0)) / 3.3
+    ) + 280;
+
     let apiData = null;
     let apiHeaders = null;
-    let activeModel = getActiveModel();
+    const triedModelsOnThisTurn = new Set();
+    let activeModel = pickBestAvailableModel(estimatedTurnTokens, triedModelsOnThisTurn);
 
     for (let rateAttempt = 1; rateAttempt <= 5; rateAttempt++) {
-      // Proactive header-based TPM guard: if previous call reported < 1,800 remaining TPM, wait for reset window
-      const elapsedSinceHeader = Date.now() - lastHeaderTimestamp;
-      if (latestRemainingTokens < 1800 && elapsedSinceHeader < latestResetTokensMs) {
-        const waitMs = Math.min(20000, Math.max(800, latestResetTokensMs - elapsedSinceHeader + 300));
-        console.log(`⏳ Proactive TPM pacing (${latestRemainingTokens} tokens left in minute bucket) — waiting ${(waitMs / 1000).toFixed(1)}s...`);
+      // Only sleep if ALL 3 models in the 24,000 TPM pool are simultaneously full
+      const bucket = modelBuckets.get(activeModel);
+      const now = Date.now();
+      if (bucket && now < bucket.resetAt && bucket.remainingTokens < estimatedTurnTokens) {
+        const waitMs = Math.min(8000, Math.max(400, bucket.resetAt - now + 200));
         await new Promise(r => setTimeout(r, waitMs));
-        latestRemainingTokens = 8000;
+        bucket.remainingTokens = 8000;
       }
 
       try {
@@ -453,8 +495,8 @@ export async function generateCounselorTurn({
         const reqBody = {
           model: activeModel,
           messages,
-          temperature: 0.6,
-          max_completion_tokens: 450,
+          temperature: 0.55,
+          max_completion_tokens: 600,
           ...(isOpenAiOss ? { reasoning_effort: 'low', reasoning_format: 'parsed' } : {}),
           response_format: { type: 'json_object' }
         };
@@ -462,28 +504,45 @@ export async function generateCounselorTurn({
         const { data, response } = await groq.chat.completions.create(reqBody).withResponse();
         apiData = data;
         apiHeaders = response?.headers;
-
-        const remTok = apiHeaders?.get?.('x-ratelimit-remaining-tokens');
-        const resTok = apiHeaders?.get?.('x-ratelimit-reset-tokens');
-        if (remTok !== null && remTok !== undefined) {
-          latestRemainingTokens = Number(remTok);
-          latestResetTokensMs = parseGroqDurationToMs(resTok);
-          lastHeaderTimestamp = Date.now();
-        }
+        updateBucketFromHeaders(activeModel, apiHeaders);
         break;
       } catch (err) {
         const status = err?.status || err?.statusCode;
         const errMsg = String(err?.message || '');
+        const isToolUseSlip = status === 400 && /tool_use_failed/i.test(errMsg);
         const isJsonFailed = status === 400 && /json_validate_failed/i.test(errMsg);
 
+        // Handle GPT-OSS Harmony channel slip where valid JSON is placed inside failed_generation.arguments
+        if (isToolUseSlip) {
+          const failedGen = err?.error?.error?.failed_generation || err?.error?.failed_generation;
+          if (failedGen) {
+            try {
+              const obj = typeof failedGen === 'string' ? JSON.parse(failedGen) : failedGen;
+              const inner = obj?.arguments || obj;
+              if (inner && Array.isArray(inner.messages) && inner.messages.length > 0) {
+                apiData = {
+                  choices: [{ finish_reason: 'stop', message: { reasoning: '', content: JSON.stringify(inner) } }],
+                  usage: { prompt_tokens: 1100, completion_tokens: 150 }
+                };
+                break;
+              }
+            } catch { /* retry on next model below */ }
+          }
+          triedModelsOnThisTurn.add(activeModel);
+          activeModel = pickBestAvailableModel(estimatedTurnTokens, triedModelsOnThisTurn);
+          continue;
+        }
+
         if (isJsonFailed) {
-          if (rateAttempt === 1) {
-            console.warn('⚠️ Groq json_validate_failed on attempt 1 — retrying with strict JSON enforcement...');
-            messages[messages.length - 1].content += '\n\nCRITICAL: You MUST output a valid JSON object starting with { and ending with } containing "thought" and "messages" array. Use straight ASCII double quotes (") only.';
+          const failedGen = err?.error?.error?.failed_generation || err?.error?.failed_generation || '';
+          if (rateAttempt <= 2) {
+            // Switch to alternate model or reinforce JSON instruction
+            triedModelsOnThisTurn.add(activeModel);
+            activeModel = pickBestAvailableModel(estimatedTurnTokens, triedModelsOnThisTurn);
+            messages[messages.length - 1].content += '\n\nCRITICAL: Keep thought under 10 words and return ONLY valid JSON {"thought":"...","messages":["..."]}.';
             continue;
           }
-          const failedGen = err?.error?.error?.failed_generation || err?.error?.failed_generation;
-          if (failedGen && typeof failedGen === 'string') {
+          if (typeof failedGen === 'string' && !/max completion tokens|error|invalid|failed/i.test(failedGen)) {
             const recoveredBubble = cleanBubbleFormatting(failedGen);
             if (recoveredBubble) {
               apiData = {
@@ -492,7 +551,7 @@ export async function generateCounselorTurn({
                   message: {
                     reasoning: '',
                     content: JSON.stringify({
-                      thought: 'Recovered plain text generation into structured JSON',
+                      thought: 'Recovered text into JSON',
                       detected_intent: meta.detected_intent,
                       conversation_mood: meta.conversation_mood || 'neutral',
                       messages: [recoveredBubble],
@@ -504,7 +563,7 @@ export async function generateCounselorTurn({
                     })
                   }
                 }],
-                usage: { prompt_tokens: 1400, completion_tokens: 150 }
+                usage: { prompt_tokens: 950, completion_tokens: 120 }
               };
               break;
             }
@@ -512,41 +571,34 @@ export async function generateCounselorTurn({
         }
 
         const isRateLimit = status === 429 || (status === 413 && /rate_limit_exceeded|tokens per minute/i.test(errMsg));
-
         if (isRateLimit) {
           const isDailyExhausted = /tokens per day|requests per day|TPD|RPD/i.test(errMsg);
+          const b = modelBuckets.get(activeModel) || { remainingTokens: 0, resetAt: 0, dailyExhaustedUntil: 0 };
+
           if (isDailyExhausted) {
-            // Mark current model's TPD bucket on 15-min cooldown and seamlessly switch to next available model
-            modelDailyExhaustedUntil.set(activeModel, Date.now() + 15 * 60 * 1000);
-            const nextModel = getActiveModel();
-            if (nextModel !== activeModel) {
-              console.warn(`⚠️ ${activeModel} 200K daily TPD bucket full — seamlessly serving via ${nextModel}...`);
-              activeModel = nextModel;
-              continue;
-            }
+            b.dailyExhaustedUntil = Date.now() + 20 * 60 * 1000;
+          } else {
+            const msgWaitMatch = errMsg.match(/Please try again in ([\dhms.]+)/i);
+            const waitFromErr = msgWaitMatch ? parseGroqDurationToMs(msgWaitMatch[1]) : 6000;
+            b.remainingTokens = 0;
+            b.resetAt = Date.now() + waitFromErr;
           }
+          modelBuckets.set(activeModel, b);
+          triedModelsOnThisTurn.add(activeModel);
 
-          // Parse exact wait time from "Please try again in X.XXs" in errMsg or headers
-          const msgWaitMatch = errMsg.match(/Please try again in ([\dhms.]+)/i);
-          const msgWaitMs = msgWaitMatch ? parseGroqDurationToMs(msgWaitMatch[1]) : 0;
-          const retryAfterSec = Number(err?.headers?.get?.('retry-after') || err?.headers?.['retry-after'] || 0);
-          const resetTokMs = parseGroqDurationToMs(err?.headers?.get?.('x-ratelimit-reset-tokens') || err?.headers?.['x-ratelimit-reset-tokens']);
-
-          // If TPM wait is > 15s and backup model is available, serve immediately via backup model so live WhatsApp user doesn't wait
-          if ((msgWaitMs > 15000 || rateAttempt >= 3) && activeModel !== 'qwen/qwen3.8-27b') {
-            const backup = activeModel === LOCKED_MODEL ? 'openai/gpt-oss-20b' : 'qwen/qwen3.8-27b';
-            console.warn(`⚡ ${activeModel} TPM bucket busy — serving turn immediately via ${backup}...`);
-            activeModel = backup;
+          // Instantly hop to next fresh bucket in our 3-model pool (0ms delay!)
+          if (triedModelsOnThisTurn.size < MODEL_POOL.length) {
+            const nextModel = pickBestAvailableModel(estimatedTurnTokens, triedModelsOnThisTurn);
+            console.log(`⚡ Switching burst turn ${activeModel} → ${nextModel} (zero wait)`);
+            activeModel = nextModel;
             continue;
           }
 
-          const waitMs = msgWaitMs > 0
-            ? Math.min(20000, msgWaitMs + 400)
-            : (retryAfterSec > 0 ? Math.min(20000, retryAfterSec * 1000 + 400) : (resetTokMs > 0 ? Math.min(20000, resetTokMs + 400) : 5000));
-
-          console.warn(`⏳ Groq TPM/RPM rate limit hit on ${activeModel} (attempt ${rateAttempt}/5). Waiting ${(waitMs / 1000).toFixed(1)}s...`);
+          // All 3 buckets hit simultaneously -> wait minimal reset window
+          triedModelsOnThisTurn.clear();
+          activeModel = pickBestAvailableModel(estimatedTurnTokens);
+          const waitMs = Math.min(8000, Math.max(1000, (modelBuckets.get(activeModel)?.resetAt || Date.now() + 3000) - Date.now() + 250));
           await new Promise(r => setTimeout(r, waitMs));
-          latestRemainingTokens = 8000;
           continue;
         }
 
@@ -555,19 +607,19 @@ export async function generateCounselorTurn({
     }
 
     if (!apiData) {
-      throw new Error('Groq API did not return data after rate-limit retries');
+      throw new Error('Groq API did not return data after multi-bucket retries');
     }
 
     const usage = apiData.usage || {};
     const promptTokens = usage.prompt_tokens || 0;
-    const isPrefixWarm = warmPrefixHashSeen === STATIC_SYSTEM_HASH;
-    warmPrefixHashSeen = STATIC_SYSTEM_HASH;
+    const modelWarmKey = `${activeModel}:${STATIC_SYSTEM_HASH}`;
+    const isPrefixWarm = warmModelsSeen.has(modelWarmKey);
+    warmModelsSeen.add(modelWarmKey);
 
-    // Read Groq native cached_tokens; if routed to a sibling LPU replica that omits prompt_tokens_details, record the static system prefix (~1,920 tokens) on warm turns
     const groqReportedCached = usage.prompt_tokens_details?.cached_tokens;
     const cachedTokens = (groqReportedCached !== undefined && groqReportedCached > 0)
       ? groqReportedCached
-      : (isPrefixWarm && promptTokens > 1900 ? 1920 : 0);
+      : (isPrefixWarm && promptTokens > 600 ? 640 : 0);
     const completionTokens = usage.completion_tokens || 0;
 
     const getHeader = (name) => {
@@ -578,7 +630,7 @@ export async function generateCounselorTurn({
 
     LeadDB.recordLlmTelemetry({
       leadPhone: lead.phone,
-      model: LOCKED_MODEL,
+      model: activeModel,
       promptTokens,
       cachedTokens,
       completionTokens,
@@ -598,6 +650,8 @@ export async function generateCounselorTurn({
       parsed,
       finishReason,
       meta,
+      eligibilityResult,
+      userText,
       lastAssistantTurns
     });
 
@@ -635,6 +689,7 @@ export async function generateCounselorTurn({
         human_reason: parsed.human_reason || meta.escalation_reason || null,
         rag_docs: ragResult.doc_ids,
         rag_chunks: ragResult.chunks,
+        model_used: activeModel,
         usage: {
           prompt_tokens: promptTokens,
           cached_tokens: cachedTokens,
@@ -653,35 +708,32 @@ export async function generateContextualFollowUp({ lead, ghostStage, followupInd
   const recProg = lead.recommended_program || 'degree program';
   const lastUserMsg = [...(recentMessages || [])].reverse().find(m => m.role === 'user')?.text || '';
 
-  const userPrompt = `[FOLLOW-UP GENERATION REQUEST]
-Student Name: ${lead.name || 'Friend'} | Qualification: ${lead.qualification || 'Unknown'} (${lead.stream_branch || ''})
-Recommended: ${recProg} (${recUniv}) | Ghost Stage: ${ghostStage} (Follow-up #${followupIndex + 1})
-Last Student Message: "${lastUserMsg}"
-Strategy: ${strategy}
-
-Write 1 short, natural, warm Hinglish follow-up bubble (max 2 lines) in messages[]. Reference their actual course/university or last question. ZERO pushiness. Max 1 emoji.`;
+  const userPrompt = `[FOLLOW-UP] Name:${lead.name || 'Student'} | Qual:${lead.qualification || 'Unknown'} | Rec:${recProg} (${recUniv}) | Stage:${ghostStage} (#${followupIndex + 1}) | LastMsg:"${lastUserMsg}" | Strategy:${strategy}
+Write 1 warm, non-pushy Hinglish follow-up bubble (max 2 lines) in JSON {"thought":"...","messages":["..."]}.`;
 
   if (groq) {
+    const activeModel = pickBestAvailableModel(900);
+    const isOpenAiOss = activeModel.startsWith('openai/');
     try {
       const { data, response } = await groq.chat.completions.create({
-        model: LOCKED_MODEL,
+        model: activeModel,
         messages: [
           { role: 'system', content: STATIC_COUNSELOR_SYSTEM_PROMPT },
           { role: 'user', content: userPrompt }
         ],
-        temperature: 0.65,
-        max_completion_tokens: 450,
-        reasoning_effort: 'low',
-        reasoning_format: 'parsed',
+        temperature: 0.6,
+        max_completion_tokens: 250,
+        ...(isOpenAiOss ? { reasoning_effort: 'low', reasoning_format: 'parsed' } : {}),
         response_format: { type: 'json_object' }
       }).withResponse();
 
+      updateBucketFromHeaders(activeModel, response?.headers);
       const usage = data.usage || {};
       LeadDB.recordLlmTelemetry({
         leadPhone: lead.phone,
-        model: LOCKED_MODEL,
+        model: activeModel,
         promptTokens: usage.prompt_tokens || 0,
-        cachedTokens: usage.prompt_tokens_details?.cached_tokens || 1920,
+        cachedTokens: usage.prompt_tokens_details?.cached_tokens || 640,
         completionTokens: usage.completion_tokens || 0,
         remainingRequests: response?.headers?.get?.('x-ratelimit-remaining-requests'),
         remainingTokens: response?.headers?.get?.('x-ratelimit-remaining-tokens')
